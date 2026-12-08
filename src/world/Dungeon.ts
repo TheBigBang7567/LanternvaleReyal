@@ -221,6 +221,9 @@ export class Dungeon {
       if (!template) return;
       const clone = template.clone(`${key}#${batches.get(key)?.length ?? 0}`);
       if (!clone) return;
+      // clones inherit the template's transform *and* visibility flags
+      clone.isVisible = true;
+      clone.isPickable = false;
       clone.position.set(x, y, z);
       clone.rotation.y = yaw;
       clone.scaling.set(1, scaleY, 1);
