@@ -9,6 +9,8 @@ export class HUD {
   private bossFill = document.getElementById('boss-fill')!;
   private toastEl = document.getElementById('toast')!;
   private vignette = document.getElementById('damage-vignette')!;
+  private guardCue = document.getElementById('guard-cue')!;
+  private guardCueText = document.getElementById('guard-cue-text')!;
   private toastTimer = 0;
   private comboTimer = 0;
   combo = 0;
@@ -48,6 +50,20 @@ export class HUD {
     this.toastEl.textContent = text;
     this.toastEl.style.opacity = '1';
     this.toastTimer = duration;
+  }
+
+  /**
+   * Reflect the guard state in the HUD: hidden when not guarding, "GUARD" while
+   * held, "PARRY!" while the perfect-parry window is open.
+   */
+  setGuardState(state: 'none' | 'guard' | 'parry') {
+    if (state === 'none') {
+      this.guardCue.classList.add('hidden');
+      return;
+    }
+    this.guardCue.classList.remove('hidden');
+    this.guardCueText.textContent = state === 'parry' ? 'PARRY!' : 'GUARD';
+    this.guardCue.classList.toggle('parry', state === 'parry');
   }
 
   damageFlash() {

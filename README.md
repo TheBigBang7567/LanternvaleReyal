@@ -15,8 +15,10 @@ Everything is made of cubes: the terrain, the knight, the enemies, the lanterns,
 | Look | Mouse (pointer lock; drag-to-look if blocked) |
 | Light attack (3-hit combo) | `Left click` or `J` |
 | Heavy attack (stagger + more damage) | `Right click` or `K` |
+| Guard / parry (hold) | `F` or `C` |
+| Lock on / release | `Tab` or `Middle click` |
 | Jump | `Space` |
-| Dash (i-frames, costs stamina) | `Shift` |
+| Dash (i-frames, perfect-dodge window) | `Shift` |
 | Release mouse | `Esc` |
 
 Pick up 🏮 **lantern shards** dropped by enemies — they heal you.
@@ -51,6 +53,45 @@ Fight 🟢 **Slimes** and the 🗿 **Vale Golem** (boss). Kill the golem and a n
 - Shard drops with magnet pickup, healing, and score tracking.
 
 ---
+
+## ⚔️ Combat depth (M6)
+
+Four systems layered over the M3 combo, all resolved in `Player`/`Game`:
+
+### Guard & parry
+Hold **`F`** to guard. A *fresh* press opens a **220 ms perfect-parry window** —
+`Player.tryGuard()` returns one of four outcomes:
+
+| Result | Effect |
+| --- | --- |
+| `parry` | Hit negated, attacker **staggered** (their wind-up is cancelled), **riposte window** opens |
+| `block` | Hit negated, 18 stamina spent |
+| `broken` | Stamina hit zero: guard shatters, the hit lands **25 % harder** and guarding is locked out ~1 s |
+| `null` | Hit came from behind (dot < 0.05) — always lands |
+
+Guarding drains 16 stamina/s, suppresses regen, and cuts move speed to 35 %.
+Attacking cancels the guard. The HUD shows a **GUARD** pill that flips to a gold
+**PARRY!** during the window, so the timing is visible.
+
+### Riposte
+A parry opens 1.5 s of riposte: the next swing deals **×2** damage (34 → 68 on a
+heavy). The multiplier rides on `AttackEvent.multiplier`, so resolution stays in one place.
+
+### Perfect dodge
+Dash i-frames already existed — now they're rewarded. If a hit lands while dashing,
+`Game.onPerfectDodge()` fires: **0.45 s slow-mo** (time scale 0.42), stamina refund,
+white burst, and a 1.8 s **×1.5** empowered swing.
+
+### Lock-on
+**`Tab`** (or middle-click) locks the best target within 26 u, biased toward what
+you're already facing. While locked: a spinning gold ring marks the target, the
+camera swings behind you relative to it, and the knight squares up so strafing
+still faces the enemy. The lock drops on death, or beyond 34 u.
+
+Parries and perfect dodges also feed a short **hit-stop** + slow-mo on top of the
+existing `hitstop` scaling, so the impact reads.
+
+`scripts/combat-check.ts` validates the whole matrix headlessly (`COMBAT OK`).
 
 ## 🕯️ The Vale Dungeon (M4)
 
@@ -157,7 +198,7 @@ the procedural stand-in instead of breaking.
 | --- | --- |
 | **M4 — Streaming world** | Replace the fixed 96² island with an infinite chunk grid (load/unload around the player, LOD for distant chunks, worker-thread meshing). |
 | **M5 — Biomes & landmarks** | Noise-driven biomes (mire, pinewood, ashlands), ruined shrines, lantern villages with NPCs, a boss arena. |
-| **M6 — Combat depth** | Lock-on, parry/perfect-dodge, weapon movesets, enemy attack telegraphs, elite variants, ranged lantern-bolt skill. |
+| ~~**M6 — Combat depth**~~ | ✅ lock-on, guard/parry, riposte, perfect dodge, attack telegraphs. Still open: weapon movesets, elite variants, ranged lantern-bolt. |
 | **M7 — Progression** | Shard economy, lantern upgrades, ability tree, loot rarity, save/load (localStorage → backend later). |
 | **M8 — Presentation** | Day/night cycle driven by lit lanterns, dynamic music, screen-space outlines, post FX, mobile/touch controls. |
 | **M9 — Online** | Supabase-backed accounts & leaderboards, then co-op via a lightweight authoritative server. |
@@ -176,12 +217,12 @@ src/
     Effects.ts            pooled voxel particles, fireflies, shockwave rings
     Encounter.ts          guard hall → portcullis → 2-phase boss → chest → waves
     Shards.ts             lantern shard pickups (magnet, bob, lifetime)
-    Sound.ts              tiny WebAudio synth (no audio files)
+    Sound.ts              Kenney samples + WebAudio synth fallback, dungeon drone
   world/
     Noise.ts              seeded value noise + fBm
     VoxelWorld.ts         heightmap, chunk meshing, lanterns, height queries
   player/
-    Player.ts             knight model, movement, dash, attack state machine
+    Player.ts             movement, dash, combo, guard/parry, riposte, lock facing
   enemies/
     Enemy.ts              slime + golem models, AI state machine, damage/knockback
   assets/
@@ -196,6 +237,7 @@ src/
     HUD.ts                bars, combo, boss bar, toasts
 scripts/
   smoke.ts                headless state-machine test (Babylon NullEngine)
+  combat-check.ts         guard/parry/riposte/perfect-dodge/lock-on assertions
 ```
 
 ## 🛠️ Scripts
@@ -207,6 +249,7 @@ npm run preview  # serve the production build
 npx tsx scripts/smoke.ts        # headless world/AI/combat smoke test
 npx tsx scripts/asset-check.ts  # parses every bundled GLB, checks textures + animations
 npx tsx scripts/dungeon-check.ts # layout, collision, spawns + encounter layout/gate
+npx tsx scripts/combat-check.ts  # guard, parry, riposte, perfect dodge, lock-on
 ```
 
 ## ⚡ Performance notes

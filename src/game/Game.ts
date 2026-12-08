@@ -68,6 +68,12 @@ export class Game {
   private totalShards = 0;
   private time = 0;
   private hitstop = 0;
+  private slowMo = 0;
+  private lockTarget: Enemy | null = null;
+  private lockMarker: Mesh | null = null;
+  private lockPulse = 0;
+  private parries = 0;
+  private perfectDodges = 0;
   private shake = 0;
   private respawnTimer = 0;
   private bossIntroShown = false;
@@ -110,6 +116,7 @@ export class Game {
     for (const m of this.player.root.getChildMeshes()) this.shadows.addShadowCaster(m);
     this.input = new Input(canvas);
 
+    this.buildLockMarker();
     this.wirePlayerCombat();
     this.spawnInitialPopulation();
 
@@ -253,6 +260,80 @@ export class Game {
     this.bossIntroShown = false;
   }
 
+  // --------------------------------------------------------------- lock-on
+  private buildLockMarker() {
+    const marker = MeshBuilder.CreateTorus(
+      'lock-marker',
+      { diameter: 1.5, thickness: 0.075, tessellation: 4 },
+      this.scene,
+    );
+    const mat = new StandardMaterial('lock-marker-mat', this.scene);
+    mat.diffuseColor = new Color3(1, 0.82, 0.35);
+    mat.emissiveColor = new Color3(1, 0.72, 0.2);
+    mat.disableLighting = true;
+    mat.alpha = 0.9;
+    marker.material = mat;
+    marker.isPickable = false;
+    marker.isVisible = false;
+    this.lockMarker = marker;
+  }
+
+  private nearestEnemy(from: Vector3, maxDist: number): Enemy | null {
+    let best: Enemy | null = null;
+    let bestScore = Infinity;
+    for (const enemy of this.enemies) {
+      if (enemy.dead) continue;
+      const d = Vector3.Distance(enemy.position, from);
+      if (d > maxDist) continue;
+      // bias towards what the player is already facing
+      const to = enemy.position.subtract(this.player.position);
+      to.y = 0;
+      const facing = this.player.facingDir();
+      const dot = to.lengthSquared() > 0.001 ? (to.normalize().x * facing.x + to.z * facing.z) : 0;
+      const score = d - dot * 6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = enemy;
+      }
+    }
+    return best;
+  }
+
+  /** Tab / middle-click toggles; the lock breaks on death, distance or range. */
+  private updateLockOn(rawDt: number) {
+    if (this.input.consumeLock()) {
+      if (this.lockTarget) {
+        this.lockTarget = null;
+      } else {
+        this.lockTarget = this.nearestEnemy(this.player.position, 26);
+        if (!this.lockTarget) this.hud.toast('No target in range', 1.1);
+      }
+    }
+
+    const target = this.lockTarget;
+    if (target && (target.dead || !this.enemies.includes(target))) this.lockTarget = null;
+    if (this.lockTarget && Vector3.Distance(this.lockTarget.position, this.player.position) > 34) {
+      this.lockTarget = null;
+    }
+
+    const marker = this.lockMarker;
+    if (!marker) return;
+    if (!this.lockTarget) {
+      marker.isVisible = false;
+      return;
+    }
+    this.lockPulse += rawDt * 6;
+    marker.isVisible = true;
+    marker.position.set(
+      this.lockTarget.position.x,
+      this.lockTarget.position.y + 0.06,
+      this.lockTarget.position.z,
+    );
+    marker.rotation.y += rawDt * 1.8;
+    const s = this.lockTarget.isBoss ? 1.9 : 1.15;
+    marker.scaling.setAll(s * (1 + Math.sin(this.lockPulse) * 0.04));
+  }
+
   // ------------------------------------------------------------------ combat
   private wirePlayerCombat() {
     this.player.onSwing = () => {
@@ -336,6 +417,39 @@ export class Game {
     this.damagePlayer(damage, at);
   }
 
+  /** Parry: negate the hit, stagger the attacker, open a riposte window. */
+  private onParry(from: Vector3) {
+    this.parries++;
+    const attacker = this.nearestEnemy(from, 3.4);
+    attacker?.stagger(1.2);
+    this.sound.parry();
+    this.hitstop = 0.11;
+    this.slowMo = Math.max(this.slowMo, 0.18);
+    this.shake = Math.max(this.shake, 0.35);
+    const at = this.player.position.add(new Vector3(0, 1.25, 0));
+    this.effects.hitSpark(at, 'enemy');
+    this.effects.burst(at, 'gold', 22, 5, 4, 0.5);
+    this.effects.shockRing(this.player.position, 2.8, 'gold', 0.35);
+    if (attacker) this.effects.shockRing(attacker.position, 2.2, 'white', 0.3);
+    this.hud.registerHit();
+    this.hud.toast('⚔️ PARRY — riposte!', 1.3);
+  }
+
+  /** Dash i-frames beat an attack: slow time, refund stamina, empower a swing. */
+  private onPerfectDodge(from: Vector3) {
+    this.perfectDodges++;
+    this.player.notifyPerfectDodge();
+    this.sound.perfectDodge();
+    this.slowMo = Math.max(this.slowMo, 0.45);
+    this.shake = Math.max(this.shake, 0.2);
+    const at = this.player.position.add(new Vector3(0, 1.1, 0));
+    this.effects.burst(at, 'white', 20, 5, 4, 0.5);
+    this.effects.shockRing(this.player.position, 2.4, 'white', 0.32);
+    this.effects.smokePuff(at, 8);
+    this.hud.toast('✨ PERFECT DODGE — next strike empowered', 1.4);
+    void from;
+  }
+
   private onEnemyDeath(enemy: Enemy) {
     this.effects.burst(enemy.position.add(new Vector3(0, 0.8, 0)), enemy.isBoss ? 'gold' : 'green', enemy.isBoss ? 60 : 24, 9, 7, 0.9);
     this.sound.death();
@@ -360,7 +474,29 @@ export class Game {
   }
 
   private damagePlayer(amount: number, from: Vector3) {
-    if (!this.player.takeDamage(amount, from)) return;
+    const guard = this.player.tryGuard(from);
+    if (guard === 'parry') {
+      this.onParry(from);
+      return;
+    }
+    if (guard === 'block') {
+      this.sound.block();
+      this.effects.hitSpark(this.player.position.add(new Vector3(0, 1.2, 0)), 'player');
+      this.shake = Math.max(this.shake, 0.16);
+      return;
+    }
+    if (guard === 'broken') {
+      this.hud.toast('💥 Guard broken!', 1.2);
+      this.sound.block();
+      this.shake = Math.max(this.shake, 0.4);
+      amount *= 1.25;
+    }
+
+    if (!this.player.takeDamage(amount, from)) {
+      // A dash's i-frames carried the hit: that's a perfect dodge.
+      if (this.player.isDashing) this.onPerfectDodge(from);
+      return;
+    }
     this.sound.hurt();
     this.hud.damageFlash();
     this.shake = Math.max(this.shake, 0.45);
@@ -380,7 +516,10 @@ export class Game {
     const rawDt = Math.min(0.033, this.engine.getDeltaTime() / 1000);
     this.time += rawDt;
     this.hitstop = Math.max(0, this.hitstop - rawDt);
-    const dt = this.hitstop > 0 ? rawDt * 0.12 : rawDt;
+    this.slowMo = Math.max(0, this.slowMo - rawDt);
+    // Hit-stop freezes frames; slow-mo (perfect dodge, parry) crawls them.
+    const timeScale = this.hitstop > 0 ? 0.12 : this.slowMo > 0 ? 0.42 : 1;
+    const dt = rawDt * timeScale;
 
     this.handleCameraInput(rawDt);
 
@@ -398,7 +537,15 @@ export class Game {
       if (this.respawnTimer <= 0) this.player.respawn();
     }
 
-    this.player.update(dt, this.input, this.camYaw);
+    this.updateLockOn(rawDt);
+    const lockYaw = this.lockTarget
+      ? Math.atan2(
+          this.lockTarget.position.x - this.player.position.x,
+          this.lockTarget.position.z - this.player.position.z,
+        )
+      : null;
+    if (this.lockTarget && this.player.dead) this.lockTarget = null;
+    this.player.update(dt, this.input, this.camYaw, lockYaw);
     for (const e of this.enemies) e.update(dt, this.player.position);
 
     const collected = this.shards.update(rawDt, this.player.position, this.time);
@@ -455,6 +602,9 @@ export class Game {
       Math.hypot(this.player.velocity.x, this.player.velocity.z),
       this.player.onGround,
     );
+    this.hud.setGuardState(
+      !this.player.guarding ? 'none' : this.player.hasParryOpen ? 'parry' : 'guard',
+    );
     this.hud.update(rawDt, this.player.hp, this.player.maxHp, this.player.stamina, this.player.maxStamina);
     this.animateSun();
     this.scene.render();
@@ -480,6 +630,18 @@ export class Game {
 
   private updateCamera(dt: number) {
     const target = this.player.position.add(new Vector3(0, 1.5, 0));
+
+    // Lock-on: swing the camera behind the player relative to the target.
+    if (this.lockTarget) {
+      const to = this.lockTarget.position.subtract(this.player.position);
+      const desiredYaw = Math.atan2(-to.x, -to.z);
+      let diff = desiredYaw - this.camYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.camYaw += diff * Math.min(1, dt * 3.2);
+      const desiredPitch = 0.26;
+      this.camPitch += (desiredPitch - this.camPitch) * Math.min(1, dt * 2.4);
+    }
     const cp = Math.cos(this.camPitch);
     const offset = new Vector3(
       Math.sin(this.camYaw) * cp,

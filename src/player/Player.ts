@@ -17,6 +17,8 @@ export interface AttackEvent {
   arcCos: number;
   heavy: boolean;
   comboStep: number;
+  /** Riposte / perfect-dodge damage multiplier (1 = normal). */
+  multiplier: number;
 }
 
 export type AttackHitCallback = (ev: AttackEvent) => void;
@@ -41,6 +43,20 @@ export class Player {
   dashCooldown = 0;
   invulnerableTimer = 0;
   dead = false;
+
+  // --- guard / parry state ---
+  guarding = false;
+  /** Remaining perfect-parry window (seconds from guard press). */
+  parryTimer = 0;
+  guardBrokenTimer = 0;
+  guardCooldown = 0;
+  /** Riposte window opened by a successful parry: next swing hits double. */
+  riposteTimer = 0;
+  /** Empowered window opened by a perfect dodge. */
+  empoweredTimer = 0;
+  parries = 0;
+  perfectDodges = 0;
+  blocks = 0;
 
   // attack state
   attackTimer = 0;
@@ -67,6 +83,9 @@ export class Player {
   private readonly GRAVITY = -26;
   private readonly DASH_SPEED = 22;
   private readonly DASH_TIME = 0.18;
+  private readonly PARRY_WINDOW = 0.22; // tap-guard opens a 220ms perfect parry
+  private readonly GUARD_DRAIN = 16; // stamina/second while held
+  private readonly GUARD_MOVE_SCALE = 0.35;
 
   constructor(private scene: Scene, private world: VoxelWorld) {
     this.root = new TransformNode('player', scene);
@@ -79,6 +98,7 @@ export class Player {
     this.sword = parts.sword;
     this.bodyMat = parts.bodyMat;
     this.position.y = world.getGroundHeight(0, 0);
+    this.onGround = true; // spawning planted; guard shouldn't need a frame to arm
     this.syncMesh();
   }
 
@@ -181,6 +201,11 @@ export class Player {
     return this.attackTimer > 0;
   }
 
+  /** True inside the perfect-parry window (for HUD/VFX hints). */
+  get hasParryOpen(): boolean {
+    return this.parryTimer > 0;
+  }
+
   /** Direction the player model faces (unit vector on XZ) */
   facingDir(): Vector3 {
     return new Vector3(Math.sin(this.facingYaw), 0, Math.cos(this.facingYaw));
@@ -191,6 +216,10 @@ export class Player {
       this.bufferedAttack = kind;
       return;
     }
+    this.pendingMultiplier = this.attackMultiplier;
+    this.riposteTimer = 0;
+    this.empoweredTimer = 0;
+
     if (kind === 'light') {
       this.comboStep = this.comboStep % 3;
       const steps = [
@@ -217,6 +246,57 @@ export class Player {
 
   private pendingDamage = 12;
   private pendingHeavy = false;
+  private pendingMultiplier = 1;
+
+  /**
+   * Resolve an incoming hit against the guard.
+   * `parry`  - pressed guard inside the parry window: negate damage, stagger
+   * `block`  - held guard facing the attacker: negate damage, spend stamina
+   * `broken` - stamina ran out: guard shattered, the hit lands harder
+   */
+  tryGuard(fromPos: Vector3): 'parry' | 'block' | 'broken' | null {
+    if (!this.guarding || this.dead) return null;
+    const to = fromPos.subtract(this.position);
+    to.y = 0;
+    if (to.lengthSquared() > 0.0001) {
+      to.normalize();
+      const facing = this.facingDir();
+      // cannot guard what hits you in the back
+      if (to.x * facing.x + to.z * facing.z < 0.05) return null;
+    }
+
+    if (this.parryTimer > 0) {
+      this.parryTimer = 0;
+      this.guardCooldown = 0.3;
+      this.riposteTimer = 1.5;
+      this.parries++;
+      return 'parry';
+    }
+
+    this.stamina = Math.max(0, this.stamina - 18);
+    this.blocks++;
+    if (this.stamina <= 0.01) {
+      this.guarding = false;
+      this.guardBrokenTimer = 1;
+      this.guardCooldown = 0.8;
+      return 'broken';
+    }
+    return 'block';
+  }
+
+  /** Perfect dodge: refund stamina and empower the next swing. */
+  notifyPerfectDodge() {
+    this.perfectDodges++;
+    this.stamina = Math.min(this.maxStamina, this.stamina + 18);
+    this.empoweredTimer = 1.8;
+  }
+
+  /** Current outgoing damage multiplier from riposte/perfect-dodge windows. */
+  get attackMultiplier(): number {
+    if (this.riposteTimer > 0) return 2;
+    if (this.empoweredTimer > 0) return 1.5;
+    return 1;
+  }
 
   takeDamage(amount: number, fromPos: Vector3): boolean {
     if (this.invulnerableTimer > 0 || this.dead) return false;
@@ -251,10 +331,15 @@ export class Player {
     this.dead = false;
     this.attackTimer = 0;
     this.dashTimer = 0;
+    this.guarding = false;
+    this.parryTimer = 0;
+    this.riposteTimer = 0;
+    this.empoweredTimer = 0;
+    this.guardBrokenTimer = 0;
     this.syncMesh();
   }
 
-  update(dt: number, input: Input, cameraYaw: number) {
+  update(dt: number, input: Input, cameraYaw: number, faceYaw: number | null = null) {
     if (this.dead) {
       if (this.rig) {
         this.rig.play(['die', 'death'], false, 1.2);
@@ -265,12 +350,45 @@ export class Player {
 
     this.invulnerableTimer = Math.max(0, this.invulnerableTimer - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
-    this.stamina = Math.min(this.maxStamina, this.stamina + dt * 26);
+    this.parryTimer = Math.max(0, this.parryTimer - dt);
+    this.guardCooldown = Math.max(0, this.guardCooldown - dt);
+    this.guardBrokenTimer = Math.max(0, this.guardBrokenTimer - dt);
+    this.riposteTimer = Math.max(0, this.riposteTimer - dt);
+    this.empoweredTimer = Math.max(0, this.empoweredTimer - dt);
+
+    // Guarding suppresses regen; everything else regenerates.
+    const regen = this.guarding ? 0 : 26;
+    this.stamina = Math.min(this.maxStamina, this.stamina + dt * regen);
 
     const presses = input.consumePresses();
     const axes = input.moveAxes();
+
+    // --- guard / parry -----------------------------------------------------
+    const wantsGuard =
+      input.guardHeld && !this.isDashing && this.onGround && this.guardBrokenTimer <= 0 && !this.dead;
+    if (wantsGuard && this.guardCooldown <= 0) {
+      if (!this.guarding) {
+        this.guarding = true;
+        // Fresh guard press opens the perfect-parry window.
+        this.parryTimer = this.PARRY_WINDOW;
+      }
+    } else if (this.guarding && !wantsGuard) {
+      this.guarding = false;
+      this.parryTimer = 0;
+    }
+    if (this.guarding) {
+      this.stamina -= this.GUARD_DRAIN * dt;
+      if (this.stamina <= 0) {
+        this.stamina = 0;
+        this.guarding = false;
+        this.guardBrokenTimer = 0.9;
+        this.guardCooldown = 0.7;
+      }
+    }
+
     // Attacking slows you down slightly; dash is the burst movement tool.
-    const speed = this.WALK_SPEED * (this.isAttacking ? 0.4 : 1);
+    const guardScale = this.guarding ? this.GUARD_MOVE_SCALE : 1;
+    const speed = this.WALK_SPEED * (this.isAttacking ? 0.4 : 1) * guardScale;
 
     // Camera-relative move direction
     const sin = Math.sin(cameraYaw);
@@ -301,12 +419,19 @@ export class Player {
       this.onGround = false;
     }
 
-    // --- attacks ---
+    // --- attacks (they cancel the guard) ---
+    if (presses.attack || presses.heavy) {
+      this.guarding = false;
+      this.parryTimer = 0;
+    }
     if (presses.attack) this.startAttack('light');
     if (presses.heavy) this.startAttack('heavy');
 
-    // Face movement direction, or camera direction while attacking
-    if (this.isAttacking) {
+    // Face movement direction, or camera direction while attacking.
+    // With a lock-on target the knight always squares up to it.
+    if (faceYaw !== null && !this.isDashing) {
+      this.facingYaw = this.lerpAngle(this.facingYaw, faceYaw, dt * (this.isAttacking ? 20 : 12));
+    } else if (this.isAttacking) {
       const targetYaw = Math.atan2(fwd.x, fwd.z);
       this.facingYaw = this.lerpAngle(this.facingYaw, targetYaw, dt * 18);
     } else if (hasMove) {
@@ -374,11 +499,12 @@ export class Player {
       if (!this.attackHasHit && t > 0.35 && t < 0.75) {
         this.attackHasHit = true;
         this.onAttackHit?.({
-          damage: this.pendingDamage,
+          damage: this.pendingDamage * this.pendingMultiplier,
           range: this.pendingHeavy ? 3.4 : 2.9,
           arcCos: 0.25,
           heavy: this.pendingHeavy,
           comboStep: this.comboStep,
+          multiplier: this.pendingMultiplier,
         });
         if (!this.pendingHeavy) this.comboStep++;
       }
@@ -418,7 +544,9 @@ export class Player {
     // ---- animated GLB character -------------------------------------------
     if (this.rig) {
       this.rig.update(dt);
-      if (this.isAttacking) {
+      if (this.guarding) {
+        this.rig.play(['block', 'idle'], true, 0.8);
+      } else if (this.isAttacking) {
         const clip = this.comboStep % 2 === 1 ? ['attack-melee-left'] : ['attack-melee-right'];
         const want = this.pendingHeavy ? ['attack-kick-right', 'attack-kick'] : clip;
         const speedRatio = this.attackDuration > 0 ? Math.min(2, 0.42 / this.attackDuration) : 1;
@@ -441,6 +569,19 @@ export class Player {
     this.legL.rotation.x = swing;
     this.legR.rotation.x = -swing;
     this.armL.rotation.x = -swing * 0.8;
+
+    // Guard pose: sword up, body squared
+    if (!this.rig && this.guarding) {
+      this.armR.rotation.x = -1.1;
+      this.armR.rotation.z = -0.2;
+      this.body.rotation.y *= Math.max(0, 1 - dt * 10);
+      this.legL.rotation.x = 0.12;
+      this.legR.rotation.x = -0.12;
+      this.bodyMat.emissiveColor = this.parryTimer > 0
+        ? new Color3(0.5, 0.42, 0.1)
+        : new Color3(0, 0, 0);
+      return;
+    }
 
     // Attack arm animation
     if (this.isAttacking) {
