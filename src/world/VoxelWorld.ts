@@ -54,6 +54,16 @@ export class VoxelWorld {
   private root: Mesh | null = null;
   /** Optional underground level that takes over ground/collision queries. */
   dungeon: Dungeon | null = null;
+  /** Runtime colliders (portcullis, etc). Kept tiny - checked after the grid. */
+  readonly blockers: Array<{
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    minY: number;
+    maxY: number;
+    active: boolean;
+  }> = [];
 
   constructor(private scene: Scene, private carveRects: CarveRect[] = []) {
     this.buildMaterials();
@@ -72,6 +82,12 @@ export class VoxelWorld {
 
   /** True when a character may not stand here (dungeon walls). */
   isBlocked(x: number, z: number, y?: number): boolean {
+    for (const b of this.blockers) {
+      if (!b.active) continue;
+      if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+      if (y !== undefined && (y < b.minY || y > b.maxY)) continue;
+      return true;
+    }
     return this.dungeon ? this.dungeon.isBlocked(x, z, y) : false;
   }
 

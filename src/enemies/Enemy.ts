@@ -16,6 +16,8 @@ export interface EnemyEvents {
   onPlayerHit: (damage: number, fromPos: Vector3) => void;
   onDeath: (enemy: Enemy) => void;
   onHit: (enemy: Enemy, damage: number) => void;
+  /** Ground-slam shockwave (Orc Brute phase 2). Jump to dodge it. */
+  onSlam?: (pos: Vector3, radius: number, damage: number) => void;
 }
 
 const STATS: Record<EnemyKind, { hp: number; speed: number; damage: number; range: number; scale: number }> = {
@@ -36,8 +38,22 @@ export class Enemy {
   kind: EnemyKind;
   dead = false;
   isBoss = false;
+  /** Phase 2 flag for bosses (set through enrage()). */
+  enraged = false;
 
-  private state: 'idle' | 'chase' | 'windup' | 'strike' | 'recover' | 'stagger' = 'idle';
+  private state:
+    | 'idle'
+    | 'chase'
+    | 'windup'
+    | 'strike'
+    | 'recover'
+    | 'stagger'
+    | 'slamWindup'
+    | 'slam' = 'idle';
+  private speedMul = 1;
+  private damageMul = 1;
+  private slamCooldown = 6;
+  private telegraph = 0;
   private stateTimer = 0;
   private attackCooldown = 0;
   private flashTimer = 0;
@@ -62,11 +78,13 @@ export class Enemy {
     kind: EnemyKind,
     spawnPos: Vector3,
     private events: EnemyEvents,
+    /** Wave scaling for encounter bosses (1 = base stats). */
+    hpScale = 1,
   ) {
     this.kind = kind;
     this.stats = STATS[kind];
-    this.hp = this.stats.hp;
-    this.maxHp = this.stats.hp;
+    this.hp = Math.round(this.stats.hp * hpScale);
+    this.maxHp = this.hp;
     this.isBoss = kind === 'golem';
     this.position.copyFrom(spawnPos);
     this.position.y = world.getGroundHeight(spawnPos.x, spawnPos.z, spawnPos.y);
@@ -212,6 +230,21 @@ export class Enemy {
     return true;
   }
 
+  /** Boss phase 2: faster, harder hitting, and able to slam the floor. */
+  enrage() {
+    if (this.enraged || this.dead) return;
+    this.enraged = true;
+    this.speedMul = 1.45;
+    this.damageMul = 1.3;
+    this.slamCooldown = 1.6;
+    this.attackCooldown = 0;
+    this.state = 'chase';
+  }
+
+  get hpFrac(): number {
+    return this.maxHp > 0 ? this.hp / this.maxHp : 0;
+  }
+
   update(dt: number, playerPos: Vector3) {
     if (this.dead) {
       if (this.rig) {
@@ -225,6 +258,7 @@ export class Enemy {
     }
     this.flashTimer = Math.max(0, this.flashTimer - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.slamCooldown = Math.max(0, this.slamCooldown - dt);
     this.stateTimer -= dt;
 
     const toPlayer = playerPos.subtract(this.position);
@@ -258,12 +292,36 @@ export class Enemy {
       }
       case 'chase': {
         if (dist > aggroRange + 6) this.state = 'idle';
-        else if (dist <= this.stats.range && this.attackCooldown <= 0) {
+        else if (this.enraged && this.slamCooldown <= 0 && dist < 9) {
+          this.state = 'slamWindup';
+          this.stateTimer = 0.7;
+        } else if (dist <= this.stats.range && this.attackCooldown <= 0) {
           this.state = 'windup';
           this.stateTimer = this.kind === 'golem' ? 0.55 : 0.35;
         } else {
-          moveX = dirToPlayer.x * this.stats.speed;
-          moveZ = dirToPlayer.z * this.stats.speed;
+          moveX = dirToPlayer.x * this.stats.speed * this.speedMul;
+          moveZ = dirToPlayer.z * this.stats.speed * this.speedMul;
+        }
+        break;
+      }
+      case 'slamWindup': {
+        // Plants its feet, glows hot, then pounds the floor.
+        if (this.stateTimer <= 0) {
+          this.state = 'slam';
+          this.stateTimer = 0.28;
+          this.slamCooldown = 5.5;
+          this.events.onSlam?.(
+            this.position.clone(),
+            5.4,
+            this.stats.damage * 0.85 * this.damageMul,
+          );
+        }
+        break;
+      }
+      case 'slam': {
+        if (this.stateTimer <= 0) {
+          this.state = 'recover';
+          this.stateTimer = 0.85;
         }
         break;
       }
@@ -273,7 +331,7 @@ export class Enemy {
           this.stateTimer = 0.22;
           // Strike! Hit check happens at strike start
           if (dist <= this.stats.range + 0.7) {
-            this.events.onPlayerHit(this.stats.damage, this.position.clone());
+            this.events.onPlayerHit(this.stats.damage * this.damageMul, this.position.clone());
           }
         }
         break;
@@ -281,8 +339,9 @@ export class Enemy {
       case 'strike': {
         if (this.stateTimer <= 0) {
           this.state = 'recover';
-          this.stateTimer = this.kind === 'golem' ? 0.9 : 0.55;
-          this.attackCooldown = this.kind === 'golem' ? 1.4 : 0.9;
+          const boss = this.kind === 'golem';
+          this.stateTimer = (boss ? 0.9 : 0.55) / this.speedMul;
+          this.attackCooldown = (boss ? 1.4 : 0.9) / this.speedMul;
         }
         break;
       }
@@ -322,7 +381,14 @@ export class Enemy {
     this.position.y = this.world.getGroundHeight(this.position.x, this.position.z, this.position.y);
 
     // Face player when aggro, else face movement
-    if (dist < aggroRange || this.state === 'chase' || this.state === 'windup' || this.state === 'strike') {
+    if (
+      dist < aggroRange ||
+      this.state === 'chase' ||
+      this.state === 'windup' ||
+      this.state === 'strike' ||
+      this.state === 'slamWindup' ||
+      this.state === 'slam'
+    ) {
       this.root.rotation.y = Math.atan2(dirToPlayer.x, dirToPlayer.z);
     } else if (moveX !== 0 || moveZ !== 0) {
       this.root.rotation.y = Math.atan2(moveX, moveZ);
@@ -338,10 +404,10 @@ export class Enemy {
     if (this.rig) {
       this.rig.update(dt);
       const speed = this.lastMoveSpeed;
-      if (this.state === 'windup') {
+      if (this.state === 'windup' || this.state === 'slamWindup') {
         this.rig.play(['idle'], true, 0.55);
-      } else if (this.state === 'strike') {
-        this.rig.play(['attack'], false, 1.4);
+      } else if (this.state === 'strike' || this.state === 'slam') {
+        this.rig.play(['attack'], false, 1.6);
       } else if (speed > 0.2) {
         this.rig.play(['run', 'walk', 'sprint'], true, Math.max(0.7, Math.min(1.6, speed / 3)));
       } else {
@@ -363,8 +429,8 @@ export class Enemy {
     } else {
       // Golem arm raise on windup, slam on strike
       if (this.armR) {
-        if (this.state === 'windup') this.armR.rotation.x = -2.2;
-        else if (this.state === 'strike') this.armR.rotation.x = 0.9;
+        if (this.state === 'windup' || this.state === 'slamWindup') this.armR.rotation.x = -2.2;
+        else if (this.state === 'strike' || this.state === 'slam') this.armR.rotation.x = 0.9;
         else if (this.state === 'recover') this.armR.rotation.x = -0.4;
         else this.armR.rotation.x = Math.sin(this.squashPhase * 0.5) * 0.25;
       }
@@ -372,12 +438,23 @@ export class Enemy {
       this.bodyMesh.position.y = 1.1 * this.stats.scale + Math.abs(Math.sin(this.squashPhase * 0.5)) * 0.06;
     }
 
+    // Attack telegraph: wind-ups glow hot so the swing is readable.
+    const winding = this.state === 'windup' || this.state === 'slamWindup';
+    const telegraphTarget = winding ? 1 : this.state === 'slam' ? 0.8 : 0;
+    this.telegraph += (telegraphTarget - this.telegraph) * Math.min(1, dt * 14);
+
     // Hit flash
-    this.bodyMat.emissiveColor = this.flashTimer > 0
-      ? new Color3(1, 1, 1)
-      : this.kind === 'slime'
-        ? new Color3(0.05, 0.2, 0.08)
-        : new Color3(0, 0, 0);
+    if (this.flashTimer > 0) {
+      this.bodyMat.emissiveColor = new Color3(1, 1, 1);
+    } else if (this.telegraph > 0.02) {
+      const base = this.kind === 'slime' ? new Color3(0.05, 0.2, 0.08) : new Color3(0, 0, 0);
+      const hot = this.enraged ? new Color3(1, 0.18, 0.05) : new Color3(1, 0.55, 0.1);
+      this.bodyMat.emissiveColor = Color3.Lerp(base, hot, Math.min(1, this.telegraph));
+    } else if (this.enraged) {
+      this.bodyMat.emissiveColor = new Color3(0.28, 0.02, 0.01);
+    } else {
+      this.bodyMat.emissiveColor = this.kind === 'slime' ? new Color3(0.05, 0.2, 0.08) : new Color3(0, 0, 0);
+    }
   }
 
   private syncMesh() {

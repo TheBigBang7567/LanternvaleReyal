@@ -23,6 +23,7 @@ import { Input } from './Input';
 import { Effects } from './Effects';
 import { Sound } from './Sound';
 import { Shards } from './Shards';
+import { DungeonEncounter } from './Encounter';
 import { HUD } from '../ui/HUD';
 import { AssetLibrary, AnimationRig } from '../assets/AssetLibrary';
 import { Props } from '../world/Props';
@@ -61,7 +62,8 @@ export class Game {
   private dripTimer = 14;
   private glow: GlowLayer;
   private boss: Enemy | null = null;
-  private bossSpawnTimer = 999;
+  private encounter: DungeonEncounter | null = null;
+  private surfaceBossTimer = 40;
   private wave = 1;
   private totalShards = 0;
   private time = 0;
@@ -220,27 +222,34 @@ export class Game {
     );
   }
 
-  private spawnEnemyAtRandom(kind: EnemyKind, pos?: Vector3) {
+  private spawnEnemyAtRandom(kind: EnemyKind, pos?: Vector3, hpScale = 1) {
     const p = pos ?? this.randomSpawnPos();
     p.y = this.world.getGroundHeight(p.x, p.z, p.y);
-    const enemy = new Enemy(this.scene, this.world, kind, p, {
-      onPlayerHit: (dmg, from) => this.damagePlayer(dmg, from),
-      onDeath: (e) => this.onEnemyDeath(e),
-      onHit: (e, dmg) => this.onEnemyHit(e, dmg),
-    });
+    const enemy = new Enemy(
+      this.scene,
+      this.world,
+      kind,
+      p,
+      {
+        onPlayerHit: (dmg, from) => this.damagePlayer(dmg, from),
+        onDeath: (e) => this.onEnemyDeath(e),
+        onHit: (e, dmg) => this.onEnemyHit(e, dmg),
+        onSlam: (at, radius, dmg) => this.onEnemySlam(at, radius, dmg),
+      },
+      hpScale,
+    );
     this.enemies.push(enemy);
+    if (enemy.isBoss) this.boss = enemy;
     for (const m of enemy.root.getChildMeshes()) this.shadows.addShadowCaster(m);
     void this.attachEnemyRig(enemy);
     return enemy;
   }
 
+  /** Roaming boss for the open vale (the dungeon boss belongs to the encounter). */
   private spawnBoss() {
-    const pos = this.dungeon
-      ? this.dungeon.arenaCenter.clone()
-      : this.randomSpawnPos(24, 34);
+    const pos = this.randomSpawnPos(24, 34);
     pos.y = this.world.getGroundHeight(pos.x, pos.z, pos.y);
-    const boss = this.spawnEnemyAtRandom('golem', pos);
-    this.boss = boss;
+    this.spawnEnemyAtRandom('golem', pos);
     this.bossIntroShown = false;
   }
 
@@ -291,6 +300,7 @@ export class Game {
 
   private onEnemyHit(enemy: Enemy, damage: number) {
     if (enemy.isBoss) this.hud.setBossHp(enemy.hp / enemy.maxHp);
+    this.encounter?.notifyHit(enemy);
     const el = document.createElement('div');
     el.className = 'dmg-number';
     el.textContent = String(Math.round(damage));
@@ -307,21 +317,42 @@ export class Game {
     setTimeout(() => el.remove(), 650);
   }
 
+  /**
+   * Ground slam: a shockwave ring plus area damage. Jumping clears it, so the
+   * dash/jump kit doubles as the counter to the Brute's phase-2 slam.
+   */
+  private onEnemySlam(at: Vector3, radius: number, damage: number) {
+    this.effects.shockRing(at, radius, 'orange', 0.55);
+    this.effects.smokePuff(at.add(new Vector3(0, 0.3, 0)), 18);
+    this.effects.burst(at.add(new Vector3(0, 0.4, 0)), 'orange', 22, 7, 5, 0.6);
+    this.sound.slam();
+    this.shake = Math.max(this.shake, 0.55);
+
+    const p = this.player.position;
+    const flat = Math.hypot(p.x - at.x, p.z - at.z);
+    if (flat > radius) return;
+    const ground = this.world.getGroundHeight(p.x, p.z, p.y);
+    if (p.y - ground > 0.7) return; // airborne: dodged
+    this.damagePlayer(damage, at);
+  }
+
   private onEnemyDeath(enemy: Enemy) {
     this.effects.burst(enemy.position.add(new Vector3(0, 0.8, 0)), enemy.isBoss ? 'gold' : 'green', enemy.isBoss ? 60 : 24, 9, 7, 0.9);
     this.sound.death();
     this.shake = enemy.isBoss ? 0.8 : 0.15;
     this.effects.smokePuff(enemy.position.add(new Vector3(0, 0.6, 0)), enemy.isBoss ? 26 : 10);
     this.shards.spawn(enemy.position, enemy.isBoss ? 8 : 2);
+    const owned = this.encounter?.notifyDeath(enemy) ?? false;
     if (enemy.isBoss) {
       this.boss = null;
       this.hud.hideBoss();
-      this.hud.toast('🪓 Orc Brute felled! A stronger one stirs...');
-      this.bossSpawnTimer = 12;
-      this.wave++;
-      // next wave: more slimes
-      for (let i = 0; i < 4 + this.wave * 2; i++) this.spawnEnemyAtRandom('slime');
-      this.player.heal(25);
+      if (!owned) {
+        this.surfaceBossTimer = 45;
+        this.hud.toast('🪓 Orc Brute felled! A stronger one stirs...');
+        this.wave++;
+        for (let i = 0; i < 4 + this.wave * 2; i++) this.spawnEnemyAtRandom('slime');
+        this.player.heal(25);
+      }
     }
     this.enemies = this.enemies.filter((e) => e !== enemy);
     // let the death animation play out before the model disappears
@@ -386,7 +417,11 @@ export class Game {
     this.world.updateLanternLights(this.lanternLights, this.player.position, this.time);
     this.updateCamera(rawDt);
 
-    // Boss bar visibility + spawning
+    this.encounter?.update(rawDt, this.player.position);
+
+    const undergroundNow = this.dungeon ? this.dungeon.isUnderground(this.player.position) : false;
+
+    // Boss bar visibility
     if (this.boss) {
       const d = Vector3.Distance(this.boss.position, this.player.position);
       this.hud.setBossHp(this.boss.hp / this.boss.maxHp);
@@ -396,16 +431,18 @@ export class Game {
         this.sound.bossRoar();
         this.hud.toast('🪓 An Orc Brute awakens!', 2.5);
       }
-    } else {
-      this.bossSpawnTimer -= rawDt;
-      if (this.bossSpawnTimer <= 0 && this.enemies.length < 26) {
+    } else if (!undergroundNow) {
+      // A roaming vale boss every so often; the dungeon has its own.
+      this.surfaceBossTimer -= rawDt;
+      if (this.surfaceBossTimer <= 0) {
         this.spawnBoss();
-        this.bossSpawnTimer = 999;
+        this.surfaceBossTimer = 999;
       }
     }
 
-    // Keep the slime population topped up
-    if (this.enemies.filter((e) => !e.isBoss).length < 10) {
+    // Keep the *surface* slime population topped up - the dungeon is authored,
+    // so nothing random spawns down there.
+    if (!undergroundNow && this.enemies.filter((e) => !e.isBoss).length < 10) {
       this.extraSpawnTimer -= rawDt;
       if (this.extraSpawnTimer <= 0) {
         this.extraSpawnTimer = 0.5;
@@ -608,7 +645,23 @@ export class Game {
       this.dungeon = new Dungeon(this.scene, this.world, this.assets);
       await this.dungeon.build();
       this.world.dungeon = this.dungeon;
-      this.spawnBoss();
+
+      this.encounter = new DungeonEncounter({
+        scene: this.scene,
+        world: this.world,
+        dungeon: this.dungeon,
+        assets: this.assets,
+        effects: this.effects,
+        sound: this.sound,
+        hud: this.hud,
+        shards: this.shards,
+        spawnEnemy: (kind, pos, hpScale) => this.spawnEnemyAtRandom(kind, pos, hpScale),
+        addShake: (amount) => {
+          this.shake = Math.max(this.shake, amount);
+        },
+        healPlayer: (amount) => this.player.heal(amount),
+      });
+      await this.encounter.init();
       console.info(`[lantern-vale] art loaded: props=${placed}`);
     } catch (err) {
       console.warn('[lantern-vale] asset loading failed, keeping procedural art', err);

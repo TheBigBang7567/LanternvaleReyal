@@ -10,6 +10,14 @@ import {
   Color4,
 } from '@babylonjs/core';
 
+interface Ring {
+  mesh: Mesh;
+  life: number;
+  maxLife: number;
+  from: number;
+  to: number;
+}
+
 interface Particle {
   mesh: Mesh;
   vel: Vector3;
@@ -28,6 +36,7 @@ export type ParticleColor = 'orange' | 'green' | 'white' | 'purple' | 'gold' | '
 export class Effects {
   private pool: Particle[] = [];
   private fireflies: Array<{ mesh: Mesh; center: Vector3; phase: number; radius: number }> = [];
+  private rings: Ring[] = [];
   private materials = new Map<ParticleColor, StandardMaterial>();
   private spark!: ParticleSystem;
   private dust!: ParticleSystem;
@@ -49,6 +58,24 @@ export class Effects {
       m.emissiveColor = color.scale(0.7);
       m.disableLighting = true;
       this.materials.set(name as ParticleColor, m);
+    }
+
+    // Expanding shockwave rings (ground slams, gate slams)
+    for (let i = 0; i < 4; i++) {
+      const mesh = MeshBuilder.CreateTorus(
+        `fx-ring-${i}`,
+        { diameter: 2, thickness: 0.16, tessellation: 32 },
+        scene,
+      );
+      const m = new StandardMaterial(`fx-ring-mat-${i}`, scene);
+      m.diffuseColor = new Color3(1, 0.6, 0.2);
+      m.emissiveColor = new Color3(1, 0.5, 0.15);
+      m.disableLighting = true;
+      m.alpha = 0.85;
+      mesh.material = m;
+      mesh.isVisible = false;
+      mesh.isPickable = false;
+      this.rings.push({ mesh, life: 0, maxLife: 1, from: 1, to: 1 });
     }
 
     for (let i = 0; i < 260; i++) {
@@ -164,6 +191,27 @@ export class Effects {
     this.dust.emitRate = active ? 14 : 0;
   }
 
+  /**
+   * Expanding ground ring - used by the Orc Brute's slam and the portcullis.
+   * `radius` is the final world radius.
+   */
+  shockRing(pos: Vector3, radius = 5, color: ParticleColor = 'orange', life = 0.45) {
+    const ring = this.rings.find((r) => r.life <= 0) ?? this.rings[0];
+    if (!ring) return;
+    const mat = ring.mesh.material as StandardMaterial;
+    const c = this.materials.get(color)?.emissiveColor ?? new Color3(1, 0.6, 0.2);
+    mat.emissiveColor = c;
+    mat.diffuseColor = c;
+    mat.alpha = 0.9;
+    ring.mesh.position.set(pos.x, pos.y + 0.14, pos.z);
+    ring.mesh.rotation.set(0, 0, 0);
+    ring.mesh.scaling.setAll(0.25);
+    ring.mesh.isVisible = true;
+    ring.life = ring.maxLife = life;
+    ring.from = 0.25;
+    ring.to = radius;
+  }
+
   burst(pos: Vector3, color: ParticleColor, count = 14, speed = 6, up = 4, life = 0.55) {
     const mat = this.materials.get(color)!;
     let spawned = 0;
@@ -222,6 +270,20 @@ export class Effects {
       p.mesh.rotation.z += p.spin.z * dt;
       const k = p.life / p.maxLife;
       p.mesh.scaling.setAll(Math.max(0.05, k));
+    }
+
+    for (const ring of this.rings) {
+      if (ring.life <= 0) continue;
+      ring.life -= dt;
+      if (ring.life <= 0) {
+        ring.mesh.isVisible = false;
+        continue;
+      }
+      const k = 1 - ring.life / ring.maxLife; // 0 -> 1
+      const eased = 1 - Math.pow(1 - k, 2.2);
+      ring.mesh.scaling.setAll(ring.from + (ring.to / 1 - ring.from) * eased);
+      const mat = ring.mesh.material as StandardMaterial;
+      mat.alpha = 0.9 * (1 - k);
     }
 
     for (const f of this.fireflies) {

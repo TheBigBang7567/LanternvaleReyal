@@ -38,19 +38,24 @@ export class Sound {
 
   // ---- samples ------------------------------------------------------------
   private static SLASH = ['rpg/knifeSlice.ogg', 'rpg/knifeSlice2.ogg', 'rpg/drawKnife1.ogg'];
+  // NOTE: the Kenney impact pack that survived the download only ships the
+  // Generic/Metal families - these lists point at files that really exist.
   private static HIT = [
-    'impact/impactPunch_medium_000.ogg',
-    'impact/impactPunch_medium_001.ogg',
-    'impact/impactWood_medium_000.ogg',
+    'impact/impactGeneric_light_000.ogg',
+    'impact/impactGeneric_light_001.ogg',
+    'impact/impactGeneric_light_002.ogg',
   ];
   private static HEAVY = [
-    'impact/impactPunch_heavy_000.ogg',
-    'impact/impactPunch_heavy_001.ogg',
-    'impact/impactWood_heavy_000.ogg',
+    'impact/impactMetal_heavy_000.ogg',
+    'impact/impactMetal_heavy_001.ogg',
+    'impact/impactMetal_heavy_002.ogg',
   ];
-  private static HURT = ['impact/impactSoft_heavy_000.ogg', 'impact/impactSoft_heavy_001.ogg'];
-  private static CLOTH = ['rpg/cloth1.ogg', 'rpg/cloth2.ogg', 'rpg/cloth3.ogg'];
-  private static PICKUP = ['rpg/handleCoins.ogg', 'rpg/handleCoins2.ogg'];
+  private static HURT = ['impact/impactGeneric_light_003.ogg', 'impact/impactGeneric_light_004.ogg'];
+  private static SLAM = ['impact/impactMetal_heavy_003.ogg', 'impact/impactMetal_heavy_004.ogg'];
+  private static GATE = ['rpg/doorOpen_1.ogg', 'rpg/creak1.ogg'];
+  private static CHEST = ['rpg/handleCoins.ogg', 'rpg/bookFlip1.ogg'];
+  private static CLOTH = ['rpg/cloth1.ogg', 'rpg/clothBelt.ogg', 'rpg/dropLeather.ogg'];
+  private static PICKUP = ['rpg/handleCoins.ogg', 'rpg/metalClick.ogg'];
   private static GRASS = ['impact/footstep_grass_000.ogg', 'impact/footstep_grass_001.ogg', 'impact/footstep_grass_002.ogg'];
   private static WOOD = ['impact/footstep_wood_000.ogg', 'impact/footstep_wood_001.ogg'];
 
@@ -92,6 +97,24 @@ export class Sound {
   death() {
     this.bank.playOne(Sound.HURT, 0.9, 0.25);
     this.tone(400, 0.5, 'sawtooth', 0.12, 60);
+  }
+
+  /** Portcullis grinding up or slamming down. */
+  gate(opening = true) {
+    if (this.bank.play(Sound.GATE[0], opening ? 0.5 : 0.65, opening ? 0.85 : 0.6)) return;
+    this.tone(opening ? 120 : 80, 0.5, 'sawtooth', 0.1, 60);
+  }
+
+  /** Treasure chest creaking open, coins spilling. */
+  chest() {
+    if (this.bank.playOne(Sound.CHEST, 0.75, 0.1)) return;
+    this.tone(660, 0.12, 'sine', 0.09, 990);
+  }
+
+  /** Orc Brute ground slam. */
+  slam() {
+    if (this.bank.playOne(Sound.SLAM, 0.95, 0.1)) return;
+    this.tone(70, 0.4, 'square', 0.18, 35);
   }
 
   bossRoar() {
