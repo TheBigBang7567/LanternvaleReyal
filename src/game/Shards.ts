@@ -62,7 +62,7 @@ export class Shards {
       s.phase += dt * 4;
       s.mesh.rotation.y += dt * 3;
 
-      const ground = this.world.getGroundHeight(s.mesh.position.x, s.mesh.position.z);
+      const ground = this.world.getGroundHeight(s.mesh.position.x, s.mesh.position.z, s.mesh.position.y);
       s.vel.y -= 18 * dt;
       s.mesh.position.addInPlace(s.vel.scale(dt));
 

@@ -12,6 +12,14 @@ import {
   PointLight,
 } from '@babylonjs/core';
 import { Noise } from './Noise';
+import type { Dungeon } from './Dungeon';
+
+export interface CarveRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
 
 export const WORLD_SIZE = 96; // voxels across (x and z)
 export const HALF = WORLD_SIZE / 2;
@@ -44,12 +52,27 @@ export class VoxelWorld {
   private heights = new Float32Array(WORLD_SIZE * WORLD_SIZE);
   private materials = new Map<VoxelType, StandardMaterial>();
   private root: Mesh | null = null;
+  /** Optional underground level that takes over ground/collision queries. */
+  dungeon: Dungeon | null = null;
 
-  constructor(private scene: Scene) {
+  constructor(private scene: Scene, private carveRects: CarveRect[] = []) {
     this.buildMaterials();
     this.computeHeights();
     this.buildChunks();
     this.placeLanterns();
+  }
+
+  /** Columns removed from the terrain, e.g. the shrine stairwell. */
+  private isCarved(wx: number, wz: number): boolean {
+    for (const r of this.carveRects) {
+      if (wx >= r.x0 && wx < r.x1 && wz >= r.z0 && wz < r.z1) return true;
+    }
+    return false;
+  }
+
+  /** True when a character may not stand here (dungeon walls). */
+  isBlocked(x: number, z: number, y?: number): boolean {
+    return this.dungeon ? this.dungeon.isBlocked(x, z, y) : false;
   }
 
   // ---------------------------------------------------------------- heights
@@ -75,8 +98,17 @@ export class VoxelWorld {
     return Math.round(this.heights[cz * WORLD_SIZE + cx]);
   }
 
-  /** Smooth (bilinear) ground surface Y at arbitrary world position */
-  getGroundHeight(wx: number, wz: number): number {
+  /**
+   * Smooth ground surface Y at a world position.
+   * When `y` is supplied, an underground level can claim the query instead.
+   */
+  getGroundHeight(wx: number, wz: number, y?: number): number {
+    if (this.dungeon && y !== undefined) {
+      const underground = this.dungeon.groundAt(wx, wz, y);
+      if (underground !== null) return underground;
+    }
+    // Open shafts have no floor at all - characters fall through them.
+    if (this.isCarved(wx, wz)) return -500;
     const fx = wx + HALF;
     const fz = wz + HALF;
     const x0 = Math.max(0, Math.min(WORLD_SIZE - 2, Math.floor(fx)));
@@ -142,6 +174,7 @@ export class VoxelWorld {
             const z = cz * CHUNK_SIZE + lz;
             const wx = x - HALF;
             const wz = z - HALF;
+            if (this.isCarved(wx, wz)) continue;
             const h = this.heightAt(wx, wz);
             const top = this.topType(h);
 

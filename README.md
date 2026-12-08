@@ -52,6 +52,45 @@ Fight 🟢 **Slimes** and the 🗿 **Vale Golem** (boss). Kill the golem and a n
 
 ---
 
+## 🕯️ The Vale Dungeon (M4)
+
+A real tile-built level beneath the shrine, assembled from the Kenney **Mini Dungeon**
+set by `src/world/Dungeon.ts`:
+
+```
+shrine pit (surface, x -1.5..1.5 · z -15.5..-12.5)
+        │  fall or step on the blue pad
+        ▼
+entry hall ── corridor ── guard hall ── corridor ── ORC BRUTE ARENA
+ (rows 0-5)   (6-11)       (12-17)        (18-20)      (21-31)
+```
+
+- **21 × 32 tile grid**, 15 units below the vale (`floorY ≈ -7.5`).
+- **Merged geometry**: ~700 tile placements are baked into one mesh per tile type,
+  so the whole level costs a handful of draw calls.
+- **Layer-aware collision**: `VoxelWorld.getGroundHeight(x, z, y)` hands the query to
+  the dungeon when you're below the surface, and `isBlocked()` turns solid tiles into
+  walls (with axis-separated sliding for player and enemies).
+- **Carved shaft**: the terrain generator skips the 3×3 shrine footprint, so there is
+  a genuine hole to fall through — no invisible floor.
+- **Portal pads**: glowing discs teleport you down from the shrine and back up again.
+- **Boss arena**: the Orc Brute spawns at `arenaCenter`, framed by columns, a gate,
+  banners, torches and pooled point lights.
+
+### Monster placement
+
+`Game.randomSpawnPos()` is now **player-relative** instead of world-origin-relative:
+
+- picks a ring 12–34 units around the **player**, not `(0,0)`;
+- rejects dungeon walls, out-of-bounds and carved voids;
+- spawns on the player's current layer — dungeon critters inside the dungeon,
+  surface critters outside;
+- ground height is resolved with the y-aware query so nothing floats or sinks.
+
+`scripts/dungeon-check.ts` asserts all of it headlessly: shaft open, floor claims
+ground, walls block, **264/264 floor tiles reachable**, arena walkable, and
+300/300 spawn samples valid.
+
 ## 🎨 Art & audio (CC0)
 
 The prototype originally ran on fully procedural art. It now streams real **CC0**
@@ -107,6 +146,7 @@ src/
   game/
     AudioBank.ts          sample playback (HTMLAudio clones)
   world/
+    Dungeon.ts            tile-built underground level, collision + arena queries
     Props.ts              hand-placed shrine/dungeon/nature/castle props
   ui/
     HUD.ts                bars, combo, boss bar, toasts
@@ -122,6 +162,7 @@ npm run build    # tsc typecheck + production bundle
 npm run preview  # serve the production build
 npx tsx scripts/smoke.ts        # headless world/AI/combat smoke test
 npx tsx scripts/asset-check.ts  # parses every bundled GLB, checks textures + animations
+npx tsx scripts/dungeon-check.ts # layout connectivity, collision + spawn placement
 ```
 
 ## ⚡ Performance notes

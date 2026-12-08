@@ -328,8 +328,28 @@ export class Player {
 
     // --- gravity + ground ---
     this.velocity.y += -26 * dt;
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
     this.position.x += this.velocity.x * dt;
     this.position.z += this.velocity.z * dt;
+
+    // Dungeon walls: slide along them instead of stopping dead
+    if (this.world.isBlocked(this.position.x, this.position.z, this.position.y)) {
+      const canX = !this.world.isBlocked(this.position.x, prevZ, this.position.y);
+      const canZ = !this.world.isBlocked(prevX, this.position.z, this.position.y);
+      if (canX) {
+        this.position.z = prevZ;
+        this.velocity.z *= 0.2;
+      } else if (canZ) {
+        this.position.x = prevX;
+        this.velocity.x *= 0.2;
+      } else {
+        this.position.x = prevX;
+        this.position.z = prevZ;
+        this.velocity.x *= 0.2;
+        this.velocity.z *= 0.2;
+      }
+    }
     this.position.y += this.velocity.y * dt;
 
     // World bounds
@@ -337,7 +357,7 @@ export class Player {
     this.position.x = Math.max(-B, Math.min(B, this.position.x));
     this.position.z = Math.max(-B, Math.min(B, this.position.z));
 
-    const ground = this.world.getGroundHeight(this.position.x, this.position.z);
+    const ground = this.world.getGroundHeight(this.position.x, this.position.z, this.position.y);
     if (this.position.y <= ground) {
       this.position.y = ground;
       this.velocity.y = 0;
