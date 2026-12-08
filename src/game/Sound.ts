@@ -117,6 +117,30 @@ export class Sound {
     this.tone(70, 0.4, 'square', 0.18, 35);
   }
 
+  /** Blade-on-blade parry clang. */
+  parry() {
+    if (this.bank.play('impact/impactMetal_light_000.ogg', 0.85, 1.45)) {
+      this.tone(1400, 0.16, 'triangle', 0.05, 900);
+      return;
+    }
+    this.tone(1200, 0.2, 'square', 0.1, 700);
+  }
+
+  /** Guard absorbed a hit (dull metal thud). */
+  block() {
+    if (this.bank.play('impact/impactMetal_light_002.ogg', 0.6, 0.85)) return;
+    this.tone(220, 0.14, 'square', 0.09, 120);
+  }
+
+  /** Dash through an attack: airy whoosh + shimmer. */
+  perfectDodge() {
+    if (this.bank.play('rpg/cloth1.ogg', 0.5, 1.35)) {
+      this.tone(900, 0.22, 'sine', 0.06, 1600);
+      return;
+    }
+    this.tone(900, 0.22, 'sine', 0.08, 1500);
+  }
+
   bossRoar() {
     this.tone(90, 0.7, 'sawtooth', 0.16, 55);
     this.tone(140, 0.7, 'square', 0.1, 70);

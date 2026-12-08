@@ -7,6 +7,7 @@ export class Input {
   heavyPressed = false; // heavy attack (RMB / K)
   jumpPressed = false;
   dashPressed = false;
+  lockPressed = false; // target lock toggle (Tab / middle mouse)
   locked = false;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -17,6 +18,10 @@ export class Input {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dashPressed = true;
       if (e.code === 'KeyJ') this.attackPressed = true;
       if (e.code === 'KeyK') this.heavyPressed = true;
+      if (e.code === 'Tab') {
+        this.lockPressed = true;
+        e.preventDefault();
+      }
       if (e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -42,12 +47,28 @@ export class Input {
       if (!this.locked) return;
       if (e.button === 0) this.attackPressed = true;
       if (e.button === 2) this.heavyPressed = true;
+      if (e.button === 1) {
+        this.lockPressed = true;
+        e.preventDefault();
+      }
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   isDown(code: string): boolean {
     return this.keys.has(code);
+  }
+
+  /** Guard is a hold, not an edge: F (or C for keyboard-only players). */
+  get guardHeld(): boolean {
+    return this.keys.has('KeyF') || this.keys.has('KeyC');
+  }
+
+  /** Target-lock toggle; consumed once per press. */
+  consumeLock(): boolean {
+    const pressed = this.lockPressed;
+    this.lockPressed = false;
+    return pressed;
   }
 
   /** Movement axes in camera space: x = strafe, z = forward */

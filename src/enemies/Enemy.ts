@@ -245,6 +245,23 @@ export class Enemy {
     return this.maxHp > 0 ? this.hp / this.maxHp : 0;
   }
 
+  /** True while an attack is committed (used for parry timing/feedback). */
+  get isWindingUp(): boolean {
+    return this.state === 'windup' || this.state === 'slamWindup';
+  }
+
+  /**
+   * Interrupt an enemy (parries, ripostes). Cancels a committed wind-up, which
+   * is what makes parrying feel like it actually stopped the swing.
+   */
+  stagger(duration = 1.1) {
+    if (this.dead) return;
+    this.state = 'stagger';
+    this.stateTimer = duration;
+    this.attackCooldown = Math.max(this.attackCooldown, duration * 0.5);
+    this.telegraph = 0;
+  }
+
   update(dt: number, playerPos: Vector3) {
     if (this.dead) {
       if (this.rig) {
