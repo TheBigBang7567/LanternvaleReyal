@@ -88,6 +88,15 @@ export class Input {
   }
 
   lockPointer() {
-    this.canvas.requestPointerLock();
+    // Pointer lock can be rejected inside sandboxed iframes; never let that
+    // throw/unhandled-reject — the drag-to-look fallback still works.
+    try {
+      const maybePromise = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {});
+      }
+    } catch {
+      /* pointer lock unavailable */
+    }
   }
 }

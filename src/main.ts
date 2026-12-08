@@ -5,7 +5,19 @@ const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const startScreen = document.getElementById('start-screen')!;
 const playBtn = document.getElementById('play-btn')!;
 
-const game = new Game(canvas);
+let game: Game;
+try {
+  game = new Game(canvas);
+} catch (err) {
+  console.error(err);
+  const card = startScreen.querySelector('.title-card')!;
+  card.innerHTML =
+    '<h1 style="font-size:34px">WebGL required</h1>' +
+    '<p class="desc">Lantern Vale needs WebGL, which this browser or preview frame did not provide. ' +
+    'Try opening the preview in a new tab, or enable hardware acceleration.</p>' +
+    '<p class="small">' + String(err) + '</p>';
+  throw err;
+}
 
 playBtn.addEventListener('click', () => {
   startScreen.classList.add('hidden');
