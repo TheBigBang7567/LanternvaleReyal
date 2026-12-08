@@ -24,6 +24,7 @@ import { Shards } from './Shards';
 import { HUD } from '../ui/HUD';
 import { AssetLibrary, AnimationRig } from '../assets/AssetLibrary';
 import { Props } from '../world/Props';
+import { Dungeon, dungeonCarveRects } from '../world/Dungeon';
 
 export class Game {
   readonly engine: Engine;
@@ -37,6 +38,8 @@ export class Game {
   readonly hud = new HUD();
   readonly assets: AssetLibrary;
   private props: Props | null = null;
+  private dungeon: Dungeon | null = null;
+  private portalCooldown = 0;
   private assetsReady = false;
   private villagers: AnimationRig[] = [];
 
@@ -50,7 +53,7 @@ export class Game {
   private lanternLights;
   private glow: GlowLayer;
   private boss: Enemy | null = null;
-  private bossSpawnTimer = 0;
+  private bossSpawnTimer = 999;
   private wave = 1;
   private totalShards = 0;
   private time = 0;
@@ -84,7 +87,7 @@ export class Game {
     this.shadows.darkness = 0.35;
     this.shadows.bias = 0.0009;
 
-    this.world = new VoxelWorld(this.scene);
+    this.world = new VoxelWorld(this.scene, dungeonCarveRects());
     for (const mesh of this.scene.meshes) mesh.receiveShadows = true;
     this.lanternLights = this.world.createLanternLights(10);
 
@@ -163,18 +166,47 @@ export class Game {
   // ---------------------------------------------------------------- spawning
   private spawnInitialPopulation() {
     for (let i = 0; i < 14; i++) this.spawnEnemyAtRandom('slime');
-    this.spawnBoss();
   }
 
-  private randomSpawnPos(minDist = 10, maxDist = 38): Vector3 {
-    const a = Math.random() * Math.PI * 2;
-    const r = minDist + Math.random() * (maxDist - minDist);
-    return new Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
+  /**
+   * Player-relative spawn search: keeps the minimum distance, rejects dungeon
+   * walls, water/void and out-of-world spots, and prefers the player's layer
+   * (surface vs. dungeon).
+   */
+  private randomSpawnPos(minDist = 12, maxDist = 34): Vector3 {
+    const origin = this.player.position;
+    const underground = this.dungeon ? this.dungeon.isUnderground(origin) : false;
+
+    if (underground && this.dungeon) {
+      const p = this.dungeon.randomPointNear(origin, Math.min(minDist, 6), maxDist);
+      if (p) return p;
+    }
+
+    if (!underground) {
+      for (let i = 0; i < 40; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = minDist + Math.random() * (maxDist - minDist);
+        const x = origin.x + Math.cos(angle) * radius;
+        const z = origin.z + Math.sin(angle) * radius;
+        if (Math.abs(x) > 43 || Math.abs(z) > 43) continue;
+        // not inside the shrine shaft or a dungeon wall
+        if (this.world.isBlocked(x, z, origin.y)) continue;
+        return new Vector3(x, 0, z);
+      }
+    }
+
+    // fallback: a ring around the player, clamped into the world
+    const angle = Math.random() * Math.PI * 2;
+    return new Vector3(
+      Math.max(-42, Math.min(42, origin.x + Math.cos(angle) * minDist)),
+      0,
+      Math.max(-42, Math.min(42, origin.z + Math.sin(angle) * minDist)),
+    );
   }
 
   private spawnEnemyAtRandom(kind: EnemyKind, pos?: Vector3) {
     const p = pos ?? this.randomSpawnPos();
-    p.y = this.world.getGroundHeight(p.x, p.z);
+    p.y = this.world.getGroundHeight(p.x, p.z, p.y);
     const enemy = new Enemy(this.scene, this.world, kind, p, {
       onPlayerHit: (dmg, from) => this.damagePlayer(dmg, from),
       onDeath: (e) => this.onEnemyDeath(e),
@@ -187,7 +219,10 @@ export class Game {
   }
 
   private spawnBoss() {
-    const pos = this.randomSpawnPos(24, 34);
+    const pos = this.dungeon
+      ? this.dungeon.arenaCenter.clone()
+      : this.randomSpawnPos(24, 34);
+    pos.y = this.world.getGroundHeight(pos.x, pos.z, pos.y);
     const boss = this.spawnEnemyAtRandom('golem', pos);
     this.boss = boss;
     this.bossIntroShown = false;
@@ -328,6 +363,7 @@ export class Game {
       this.effects.burst(this.player.position.add(new Vector3(0, 1.2, 0)), 'gold', 8, 3, 3, 0.4);
     }
 
+    this.updatePortals(rawDt);
     this.effects.update(rawDt, this.player.position, this.time);
     this.world.updateLanternLights(this.lanternLights, this.player.position, this.time);
     this.updateCamera(rawDt);
@@ -414,6 +450,47 @@ export class Game {
     this.camera.setTarget(target);
   }
 
+  // --------------------------------------------------------------- portals
+  private updatePortals(dt: number) {
+    const dungeon = this.dungeon;
+    this.portalCooldown = Math.max(0, this.portalCooldown - dt);
+    if (!dungeon || this.portalCooldown > 0 || this.player.dead) return;
+
+    const p = this.player.position;
+    const nearEntrance =
+      p.y > dungeon.surfaceY - 2 &&
+      Math.hypot(p.x - dungeon.entrancePad.x, p.z - dungeon.entrancePad.z) < 1.5;
+    if (nearEntrance) {
+      this.teleportTo(
+        new Vector3(dungeon.pitCenter.x, dungeon.floorY + 0.05, dungeon.pitCenter.z - 1.2),
+        '🕯️ You descend into the vale dungeons…',
+      );
+      return;
+    }
+
+    const nearExit =
+      p.y < dungeon.surfaceY - 2 &&
+      Math.hypot(p.x - dungeon.exitPad.x, p.z - dungeon.exitPad.z) < 1.4;
+    if (nearExit) {
+      this.teleportTo(
+        new Vector3(dungeon.entrancePad.x, dungeon.surfaceY + 0.1, dungeon.entrancePad.z + 1.4),
+        '🌙 Back beneath the lanterns…',
+      );
+    }
+  }
+
+  private teleportTo(pos: Vector3, message: string) {
+    this.player.position.copyFrom(pos);
+    this.player.velocity.setAll(0);
+    this.player.onGround = false;
+    this.camPos = new Vector3(0, 0, 0);
+    this.portalCooldown = 2.2;
+    this.effects.burst(pos.add(new Vector3(0, 0.8, 0)), 'purple', 20, 5, 4, 0.6);
+    this.effects.hitSpark(pos.add(new Vector3(0, 1, 0)), 'player');
+    this.sound.dash();
+    this.hud.toast(message, 2);
+  }
+
   // ---------------------------------------------------------------- assets
   get isAssetsReady(): boolean {
     return this.assetsReady;
@@ -440,6 +517,11 @@ export class Game {
       await this.spawnVillagers();
       this.props = new Props(this.scene, this.world, this.assets);
       const placed = await this.props.populate();
+
+      this.dungeon = new Dungeon(this.scene, this.world, this.assets);
+      await this.dungeon.build();
+      this.world.dungeon = this.dungeon;
+      this.spawnBoss();
       console.info(`[lantern-vale] art loaded: props=${placed}`);
     } catch (err) {
       console.warn('[lantern-vale] asset loading failed, keeping procedural art', err);

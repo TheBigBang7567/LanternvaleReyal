@@ -69,7 +69,7 @@ export class Enemy {
     this.maxHp = this.stats.hp;
     this.isBoss = kind === 'golem';
     this.position.copyFrom(spawnPos);
-    this.position.y = world.getGroundHeight(spawnPos.x, spawnPos.z);
+    this.position.y = world.getGroundHeight(spawnPos.x, spawnPos.z, spawnPos.y);
 
     this.root = new TransformNode(`enemy-${kind}`, scene);
     const built = this.buildModel(kind);
@@ -301,13 +301,25 @@ export class Enemy {
     // Apply movement + knockback decay
     this.velocity.x *= Math.max(0, 1 - dt * 6);
     this.velocity.z *= Math.max(0, 1 - dt * 6);
+    const prevX = this.position.x;
+    const prevZ = this.position.z;
     this.position.x += (moveX + this.velocity.x) * dt;
     this.position.z += (moveZ + this.velocity.z) * dt;
+
+    // Slide along dungeon walls (and never clip through them)
+    if (this.world.isBlocked(this.position.x, this.position.z, this.position.y)) {
+      if (!this.world.isBlocked(this.position.x, prevZ, this.position.y)) this.position.z = prevZ;
+      else if (!this.world.isBlocked(prevX, this.position.z, this.position.y)) this.position.x = prevX;
+      else {
+        this.position.x = prevX;
+        this.position.z = prevZ;
+      }
+    }
 
     const B = 46;
     this.position.x = Math.max(-B, Math.min(B, this.position.x));
     this.position.z = Math.max(-B, Math.min(B, this.position.z));
-    this.position.y = this.world.getGroundHeight(this.position.x, this.position.z);
+    this.position.y = this.world.getGroundHeight(this.position.x, this.position.z, this.position.y);
 
     // Face player when aggro, else face movement
     if (dist < aggroRange || this.state === 'chase' || this.state === 'windup' || this.state === 'strike') {

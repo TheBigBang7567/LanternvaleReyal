@@ -24,32 +24,34 @@ export class Props {
     private assets: AssetLibrary,
   ) {}
 
+  /**
+   * The shrine frames the stairwell down into the vale dungeons: the opening
+   * spans x [-1.5, 1.5], z [-15.5, -12.5], with the descent pad just north of it.
+   */
   private static shrine(): Placement[] {
-    const cx = 0;
-    const cz = -13;
-    const out: Placement[] = [
-      { key: 'arena/gate.glb', x: cx, z: cz - 2.4, yaw: 0 },
-      { key: 'arena/column.glb', x: cx - 3.1, z: cz, yaw: 0.2 },
-      { key: 'arena/column.glb', x: cx + 3.1, z: cz, yaw: -0.2 },
-      { key: 'arena/column-damaged.glb', x: cx - 3.1, z: cz + 2.6, yaw: 0.4 },
-      { key: 'arena/statue.glb', x: cx, z: cz + 1.4, yaw: Math.PI },
-      { key: 'arena/banner.glb', x: cx - 2.1, z: cz - 0.6, yaw: 0 },
-      { key: 'arena/banner.glb', x: cx + 2.1, z: cz - 0.6, yaw: 0 },
-      { key: 'arena/weapon-rack.glb', x: cx + 2.6, z: cz + 2.2, yaw: -0.5 },
-      { key: 'arena/trophy.glb', x: cx - 2.4, z: cz + 2.4, yaw: 0.7 },
-      { key: 'arena/block.glb', x: cx - 1.6, z: cz + 3.4, yaw: 0.3 },
-      { key: 'arena/block.glb', x: cx + 1.7, z: cz + 3.5, yaw: 0.9 },
-      { key: 'castle/flag-banner-short.glb', x: cx - 3.9, z: cz + 1.2, yaw: 0.5 },
-      { key: 'castle/flag-banner-short.glb', x: cx + 3.9, z: cz + 1.2, yaw: -0.5 },
+    return [
+      { key: 'arena/gate.glb', x: 0, z: -18.9, yaw: 0 },
+      { key: 'arena/column.glb', x: -4, z: -14.6, yaw: 0.2 },
+      { key: 'arena/column.glb', x: 4, z: -14.6, yaw: -0.2 },
+      { key: 'arena/column-damaged.glb', x: -4, z: -9.6, yaw: 0.4 },
+      { key: 'arena/column.glb', x: 4, z: -9.6, yaw: -0.4 },
+      { key: 'arena/statue.glb', x: 0, z: -8.4, yaw: Math.PI },
+      { key: 'arena/banner.glb', x: -2.9, z: -18.3, yaw: 0 },
+      { key: 'arena/banner.glb', x: 2.9, z: -18.3, yaw: 0 },
+      { key: 'arena/weapon-rack.glb', x: 3.2, z: -11.9, yaw: -0.7 },
+      { key: 'arena/trophy.glb', x: -3.2, z: -11.9, yaw: 0.7 },
+      { key: 'arena/block.glb', x: -2.6, z: -10.2, yaw: 0.3 },
+      { key: 'arena/block.glb', x: 2.6, z: -10.2, yaw: 0.9 },
+      { key: 'castle/flag-banner-short.glb', x: -4.6, z: -16.4, yaw: 0.5 },
+      { key: 'castle/flag-banner-short.glb', x: 4.6, z: -16.4, yaw: -0.5 },
     ];
-    return out;
   }
 
   private static dungeonScatter(): Placement[] {
     const spots: Array<[number, number, string]> = [
-      [6, -9, 'dungeon/barrel.glb'],
-      [7.2, -8.2, 'dungeon/barrel.glb'],
-      [-6.5, -8, 'dungeon/pot.glb'],
+      [6.4, -9.2, 'dungeon/barrel.glb'],
+      [7.4, -8.4, 'dungeon/barrel.glb'],
+      [-6.5, -8.2, 'dungeon/pot.glb'],
       [-7.4, -9.2, 'dungeon/pot.glb'],
       [5.4, -12.5, 'dungeon/chest.glb'],
       [-5.8, -12.8, 'dungeon/table.glb'],
