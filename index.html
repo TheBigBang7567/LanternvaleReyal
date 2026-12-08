@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lantern Vale — Voxel Open World Combat</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="renderCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="top-left">
+        <div class="bar-label">❤️ HP</div>
+        <div class="bar"><div id="hp-fill"></div></div>
+        <div class="bar-label">⚡ STAMINA</div>
+        <div class="bar stamina"><div id="st-fill"></div></div>
+        <div id="shards">🏮 Lantern Shards: <b id="shard-count">0</b></div>
+      </div>
+      <div id="combo" class="hidden"><span id="combo-num">0</span><small>HITS</small></div>
+      <div id="crosshair">+</div>
+      <div id="boss-bar" class="hidden">
+        <div id="boss-name">VALE GOLEM</div>
+        <div class="bar boss"><div id="boss-fill"></div></div>
+      </div>
+      <div id="controls-hint">
+        <b>WASD</b> move · <b>Mouse</b> camera · <b>Click / J</b> light attack · <b>K / Right-click</b> heavy ·
+        <b>Space</b> jump · <b>Shift</b> dash · <b>Esc</b> release mouse
+      </div>
+      <div id="toast"></div>
+    </div>
+
+    <!-- Title / start screen -->
+    <div id="start-screen">
+      <div class="title-card">
+        <div class="lantern-icon">🏮</div>
+        <h1>LANTERN VALE</h1>
+        <p class="subtitle">A voxel open-world combat prototype</p>
+        <p class="desc">
+          The vale's lanterns have gone dark. Run, dash and slash through the voxel wilds —
+          destroy the <b>Slimes</b> and the <b>Vale Golem</b>, and gather their lantern shards.
+        </p>
+        <button id="play-btn">▶ &nbsp;Enter the Vale</button>
+        <p class="small">Click locks your mouse for camera control. WASD to move, mouse to look.</p>
+        <div class="legend">
+          <span>🟢 Slime — fast, weak</span>
+          <span>🗿 Golem — slow, tanky, drops shards</span>
+          <span>🏮 Lantern posts light the vale</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="damage-vignette"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
