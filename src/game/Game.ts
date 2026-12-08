@@ -22,6 +22,8 @@ import { Effects } from './Effects';
 import { Sound } from './Sound';
 import { Shards } from './Shards';
 import { HUD } from '../ui/HUD';
+import { AssetLibrary, AnimationRig } from '../assets/AssetLibrary';
+import { Props } from '../world/Props';
 
 export class Game {
   readonly engine: Engine;
@@ -33,6 +35,10 @@ export class Game {
   readonly sound = new Sound();
   readonly shards: Shards;
   readonly hud = new HUD();
+  readonly assets: AssetLibrary;
+  private props: Props | null = null;
+  private assetsReady = false;
+  private villagers: AnimationRig[] = [];
 
   private camera: FreeCamera;
   private camYaw = Math.PI; // start looking north toward spawn
@@ -61,6 +67,8 @@ export class Game {
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = 0.016;
     this.scene.fogColor = new Color3(0.3, 0.22, 0.32);
+
+    this.assets = new AssetLibrary(this.scene);
 
     this.camera = new FreeCamera('cam', new Vector3(0, 20, -10), this.scene);
     this.camera.minZ = 0.4;
@@ -174,6 +182,7 @@ export class Game {
     });
     this.enemies.push(enemy);
     for (const m of enemy.root.getChildMeshes()) this.shadows.addShadowCaster(m);
+    void this.attachEnemyRig(enemy);
     return enemy;
   }
 
@@ -189,6 +198,7 @@ export class Game {
     this.player.onSwing = () => {
       this.sound.swing();
       this.effects.slashArc(this.player.position, this.player.facingDir(), 'gold');
+      this.effects.slashFlash(this.player.position.add(new Vector3(0, 1.1, 0)).addInPlace(this.player.facingDir().scale(1.1)));
     };
     this.player.onDash = () => {
       this.sound.dash();
@@ -214,6 +224,8 @@ export class Game {
         enemy.takeDamage(dmg, origin, ev.heavy);
         const hitPos = enemy.position.add(new Vector3(0, 1.0 * enemy.stats.scale, 0));
         this.effects.burst(hitPos, enemy.kind === 'slime' ? 'green' : 'orange', ev.heavy ? 22 : 14, 7, 5);
+        this.effects.hitSpark(hitPos, 'enemy');
+        if (ev.heavy) this.effects.smokePuff(hitPos, 6);
         this.hud.registerHit();
       }
 
@@ -248,11 +260,12 @@ export class Game {
     this.effects.burst(enemy.position.add(new Vector3(0, 0.8, 0)), enemy.isBoss ? 'gold' : 'green', enemy.isBoss ? 60 : 24, 9, 7, 0.9);
     this.sound.death();
     this.shake = enemy.isBoss ? 0.8 : 0.15;
+    this.effects.smokePuff(enemy.position.add(new Vector3(0, 0.6, 0)), enemy.isBoss ? 26 : 10);
     this.shards.spawn(enemy.position, enemy.isBoss ? 8 : 2);
     if (enemy.isBoss) {
       this.boss = null;
       this.hud.hideBoss();
-      this.hud.toast('🏮 Vale Golem felled! A new one stirs...');
+      this.hud.toast('🪓 Orc Brute felled! A stronger one stirs...');
       this.bossSpawnTimer = 12;
       this.wave++;
       // next wave: more slimes
@@ -260,7 +273,8 @@ export class Game {
       this.player.heal(25);
     }
     this.enemies = this.enemies.filter((e) => e !== enemy);
-    enemy.dispose();
+    // let the death animation play out before the model disappears
+    setTimeout(() => enemy.dispose(), 1100);
   }
 
   private damagePlayer(amount: number, from: Vector3) {
@@ -324,9 +338,9 @@ export class Game {
       this.hud.setBossHp(this.boss.hp / this.boss.maxHp);
       if (!this.bossIntroShown && d < 30) {
         this.bossIntroShown = true;
-        this.hud.showBoss('VALE GOLEM');
+        this.hud.showBoss('ORC BRUTE');
         this.sound.bossRoar();
-        this.hud.toast('🗿 The Vale Golem awakens!', 2.5);
+        this.hud.toast('🪓 An Orc Brute awakens!', 2.5);
       }
     } else {
       this.bossSpawnTimer -= rawDt;
@@ -345,6 +359,11 @@ export class Game {
       }
     }
 
+    this.sound.footsteps(
+      dt,
+      Math.hypot(this.player.velocity.x, this.player.velocity.z),
+      this.player.onGround,
+    );
     this.hud.update(rawDt, this.player.hp, this.player.maxHp, this.player.stamina, this.player.maxStamina);
     this.animateSun();
     this.scene.render();
@@ -393,6 +412,99 @@ export class Game {
       new Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s),
     );
     this.camera.setTarget(target);
+  }
+
+  // ---------------------------------------------------------------- assets
+  get isAssetsReady(): boolean {
+    return this.assetsReady;
+  }
+
+  /** Load GLB art + audio and swap the procedural stand-ins for real models. */
+  async initAssets(): Promise<void> {
+    const characters = [
+      'characters/knight.glb',
+      'characters/orc.glb',
+      'characters/soldier.glb',
+      'characters/villager-a.glb',
+      'characters/villager-b.glb',
+      'characters/rat.glb',
+      'characters/spider.glb',
+      'characters/wasp.glb',
+      'characters/frog.glb',
+      'characters/snake.glb',
+    ];
+    try {
+      await this.assets.preload([...characters, 'weapons/sword.glb']);
+      await this.attachPlayerRig();
+      await Promise.all(this.enemies.map((e) => this.attachEnemyRig(e)));
+      await this.spawnVillagers();
+      this.props = new Props(this.scene, this.world, this.assets);
+      const placed = await this.props.populate();
+      console.info(`[lantern-vale] art loaded: props=${placed}`);
+    } catch (err) {
+      console.warn('[lantern-vale] asset loading failed, keeping procedural art', err);
+    }
+    this.assetsReady = true;
+  }
+
+  private async attachPlayerRig() {
+    const model = await this.assets.spawn('characters/knight.glb', 1.9);
+    if (!model) return;
+    const rig = new AnimationRig(model);
+    this.player.attachRig(rig);
+    for (const mesh of model.meshes) this.shadows.addShadowCaster(mesh, true);
+
+    // Sword in the right hand (Kenney mini rig bone name)
+    const sword = await this.assets.spawn('weapons/sword.glb', 0);
+    const arm = rig.findNode('arm-right');
+    if (sword && arm) {
+      sword.holder.parent = arm;
+      sword.holder.position.set(0, -0.2, 0.02);
+      sword.holder.rotation.set(-1.45, 0, 0);
+      sword.holder.scaling.setAll(0.9 / model.scale);
+    }
+  }
+
+  private async attachEnemyRig(enemy: Enemy) {
+    if (enemy.dead) return;
+    const critters = [
+      'characters/rat.glb',
+      'characters/spider.glb',
+      'characters/wasp.glb',
+      'characters/frog.glb',
+      'characters/snake.glb',
+    ];
+    const key = enemy.isBoss ? 'characters/orc.glb' : critters[Math.floor(Math.random() * critters.length)];
+    const model = await this.assets.spawn(key, enemy.isBoss ? 3.3 : 0.85);
+    if (!model) return;
+    if (enemy.dead) {
+      model.holder.dispose();
+      return;
+    }
+    const rig = new AnimationRig(model);
+    enemy.attachRig(rig);
+    for (const mesh of model.meshes) this.shadows.addShadowCaster(mesh, true);
+  }
+
+  private async spawnVillagers() {
+    const spots: Array<[number, number, number]> = [
+      [-4.2, -10.5, 0.9],
+      [4.6, -11.2, -1.1],
+      [-1.8, -16.4, 0.3],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z, yaw] = spots[i];
+      const key = i % 2 === 0 ? 'characters/villager-a.glb' : 'characters/villager-b.glb';
+      const model = await this.assets.spawn(key, 1.7);
+      if (!model) continue;
+      const y = this.world.getGroundHeight(x, z);
+      model.holder.position.set(x, y, z);
+      model.holder.rotation.y = yaw;
+      const rig = new AnimationRig(model);
+      rig.play(['idle'], true, 1);
+      this.villagers.push(rig);
+      for (const mesh of model.meshes) this.shadows.addShadowCaster(mesh, true);
+    }
   }
 
   // ------------------------------------------------------------------- boot

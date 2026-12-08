@@ -52,6 +52,24 @@ Fight 🟢 **Slimes** and the 🗿 **Vale Golem** (boss). Kill the golem and a n
 
 ---
 
+## 🎨 Art & audio (CC0)
+
+The prototype originally ran on fully procedural art. It now streams real **CC0**
+GLB characters, props, sprites and samples — see [CREDITS.md](CREDITS.md).
+
+| System | Implementation |
+| --- | --- |
+| Models | `src/assets/AssetLibrary.ts` — loads each GLB once, then instantiates skeleton- and animation-aware clones; normalises height and plants feet on the ground |
+| Animation | `AnimationRig` picks clips by forgiving name matching (`idle`, `walk`, `sprint`, `attack-melee-right`, `RatArmature\|Rat_Run`, …) |
+| Player | Mini Dungeon knight + sword parented to the `arm-right` bone |
+| Enemies | Quaternius critters (rat / spider / wasp / frog / snake) + a scaled **Orc Brute** boss |
+| World dressing | Lantern shrine (Mini Arena), dungeon props, Nature Kit foliage, Castle Kit gate |
+| Audio | `src/game/AudioBank.ts` plays Kenney RPG + Impact samples, with the old WebAudio synth as fallback |
+| VFX | Kenney Particle Pack sprites wired into pooled `ParticleSystem` bursts |
+
+Every model load is optional: if an asset is missing or blocked, the game silently keeps
+the procedural stand-in instead of breaking.
+
 ## 🗺️ Roadmap (next milestones)
 
 | Milestone | Contents |
@@ -84,6 +102,12 @@ src/
     Player.ts             knight model, movement, dash, attack state machine
   enemies/
     Enemy.ts              slime + golem models, AI state machine, damage/knockback
+  assets/
+    AssetLibrary.ts       GLB loading, instancing, height normalisation, animation rigs
+  game/
+    AudioBank.ts          sample playback (HTMLAudio clones)
+  world/
+    Props.ts              hand-placed shrine/dungeon/nature/castle props
   ui/
     HUD.ts                bars, combo, boss bar, toasts
 scripts/
@@ -96,7 +120,8 @@ scripts/
 npm run dev      # dev server on 0.0.0.0:5173
 npm run build    # tsc typecheck + production bundle
 npm run preview  # serve the production build
-npx tsx scripts/smoke.ts   # headless world/AI/combat smoke test
+npx tsx scripts/smoke.ts        # headless world/AI/combat smoke test
+npx tsx scripts/asset-check.ts  # parses every bundled GLB, checks textures + animations
 ```
 
 ## ⚡ Performance notes

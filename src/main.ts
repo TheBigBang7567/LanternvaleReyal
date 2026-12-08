@@ -3,9 +3,33 @@ import './style.css';
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const startScreen = document.getElementById('start-screen')!;
-const playBtn = document.getElementById('play-btn')!;
+const playBtn = document.getElementById('play-btn') as HTMLButtonElement;
 
-const game = new Game(canvas);
+let game: Game;
+try {
+  game = new Game(canvas);
+} catch (err) {
+  console.error(err);
+  const card = startScreen.querySelector('.title-card')!;
+  card.innerHTML =
+    '<h1 style="font-size:34px">WebGL required</h1>' +
+    '<p class="desc">Lantern Vale needs WebGL, which this browser or preview frame did not provide. ' +
+    'Try opening the preview in a new tab, or enable hardware acceleration.</p>' +
+    '<p class="small">' + String(err) + '</p>';
+  throw err;
+}
+
+// Swap procedural placeholders for the real GLB art, then enable Play.
+const playLabel = playBtn.textContent ?? '▶  Enter the Vale';
+playBtn.disabled = true;
+playBtn.textContent = 'Loading art…';
+game
+  .initAssets()
+  .catch((err) => console.warn('asset init failed', err))
+  .finally(() => {
+    playBtn.disabled = false;
+    playBtn.textContent = playLabel;
+  });
 
 playBtn.addEventListener('click', () => {
   startScreen.classList.add('hidden');

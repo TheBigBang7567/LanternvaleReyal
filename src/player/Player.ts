@@ -9,6 +9,7 @@ import {
 } from '@babylonjs/core';
 import { VoxelWorld } from '../world/VoxelWorld';
 import { Input } from '../game/Input';
+import { AnimationRig } from '../assets/AssetLibrary';
 
 export interface AttackEvent {
   damage: number;
@@ -59,6 +60,7 @@ export class Player {
   private body: TransformNode;
   private sword: TransformNode;
   private bodyMat: StandardMaterial;
+  private rig: AnimationRig | null = null;
 
   private readonly WALK_SPEED = 8.2;
   private readonly JUMP_VEL = 9.5;
@@ -156,6 +158,21 @@ export class Player {
     return { legL, legR, armL, armR, body, sword, bodyMat };
   }
 
+  /** Swap the procedural block-knight for an animated GLB character. */
+  attachRig(rig: AnimationRig) {
+    this.rig?.dispose();
+    this.rig = rig;
+    this.body.setEnabled(false);
+    rig.model.holder.parent = this.root;
+    rig.model.holder.position.set(0, 0, 0);
+    rig.model.holder.rotation.set(0, 0, 0);
+    rig.play(['idle'], true);
+  }
+
+  get hasRig(): boolean {
+    return this.rig !== null;
+  }
+
   get isDashing(): boolean {
     return this.dashTimer > 0;
   }
@@ -218,6 +235,7 @@ export class Player {
       this.hp = 0;
       this.dead = true;
     }
+    this.rig?.flash(new Color3(1, 0.25, 0.2), 0.22);
     return true;
   }
 
@@ -237,7 +255,13 @@ export class Player {
   }
 
   update(dt: number, input: Input, cameraYaw: number) {
-    if (this.dead) return;
+    if (this.dead) {
+      if (this.rig) {
+        this.rig.play(['die', 'death'], false, 1.2);
+        this.rig.update(dt);
+      }
+      return;
+    }
 
     this.invulnerableTimer = Math.max(0, this.invulnerableTimer - dt);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
@@ -370,6 +394,27 @@ export class Player {
 
   private animate(dt: number, hasMove: boolean, speed: number) {
     const hSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+
+    // ---- animated GLB character -------------------------------------------
+    if (this.rig) {
+      this.rig.update(dt);
+      if (this.isAttacking) {
+        const clip = this.comboStep % 2 === 1 ? ['attack-melee-left'] : ['attack-melee-right'];
+        const want = this.pendingHeavy ? ['attack-kick-right', 'attack-kick'] : clip;
+        const speedRatio = this.attackDuration > 0 ? Math.min(2, 0.42 / this.attackDuration) : 1;
+        this.rig.play(want, false, speedRatio);
+      } else if (!this.onGround) {
+        this.rig.play(['fall', 'jump'], true, 1);
+      } else if (hSpeed > 7) {
+        this.rig.play(['sprint', 'run'], true, Math.min(1.5, hSpeed / 7));
+      } else if (hSpeed > 0.7) {
+        this.rig.play(['walk'], true, Math.min(1.6, hSpeed / 4));
+      } else {
+        this.rig.play(['idle'], true, 1);
+      }
+      this.rig.model.holder.rotation.x = this.isDashing ? 0.22 : 0;
+      return;
+    }
     if (hSpeed > 0.5 && this.onGround) this.walkCycle += dt * hSpeed * 1.6;
     const swing = Math.sin(this.walkCycle) * Math.min(1, hSpeed / 5) * 0.75;
 
