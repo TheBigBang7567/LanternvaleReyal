@@ -77,6 +77,20 @@ entry hall ── corridor ── guard hall ── corridor ── ORC BRUTE AR
 - **Boss arena**: the Orc Brute spawns at `arenaCenter`, framed by columns, a gate,
   banners, torches and pooled point lights.
 
+### Ceiling & atmosphere
+
+- **Ceiling** — flipped floor tiles at wall height (3.3u, matching the 3×-scaled walls)
+  cover every room, merged into the same tile batches, and are skipped directly under
+  the shrine shaft so the entrance stays open to the sky.
+- **Atmosphere crossfade** (`Game.updateAtmosphere`) blends the whole scene between dusk
+  and torchlight as you enter/leave the dungeon: hemisphere + sun intensity and colour,
+  exp² fog density (0.016 → 0.055) and colour, clear colour, glow (0.65 → 1.15),
+  exposure, sky visibility, and a **personal warm point light** that fades in with you.
+- **Torch flicker** — each dungeon point light wobbles on layered sine noise.
+- **Dust motes** — a sprite particle system drifts around the player underground.
+- **Audio** — a filtered 55 Hz / 82.5 Hz drone crossfades in, with occasional settling
+  creaks, so the dungeon sounds different from the vale.
+
 ### Monster placement
 
 `Game.randomSpawnPos()` is now **player-relative** instead of world-origin-relative:
