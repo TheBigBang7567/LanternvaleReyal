@@ -3,7 +3,7 @@ import './style.css';
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const startScreen = document.getElementById('start-screen')!;
-const playBtn = document.getElementById('play-btn')!;
+const playBtn = document.getElementById('play-btn') as HTMLButtonElement;
 
 let game: Game;
 try {
@@ -18,6 +18,18 @@ try {
     '<p class="small">' + String(err) + '</p>';
   throw err;
 }
+
+// Swap procedural placeholders for the real GLB art, then enable Play.
+const playLabel = playBtn.textContent ?? '▶  Enter the Vale';
+playBtn.disabled = true;
+playBtn.textContent = 'Loading art…';
+game
+  .initAssets()
+  .catch((err) => console.warn('asset init failed', err))
+  .finally(() => {
+    playBtn.disabled = false;
+    playBtn.textContent = playLabel;
+  });
 
 playBtn.addEventListener('click', () => {
   startScreen.classList.add('hidden');

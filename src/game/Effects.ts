@@ -5,6 +5,9 @@ import {
   Color3,
   Vector3,
   MeshBuilder,
+  ParticleSystem,
+  Texture,
+  Color4,
 } from '@babylonjs/core';
 
 interface Particle {
@@ -26,6 +29,9 @@ export class Effects {
   private pool: Particle[] = [];
   private fireflies: Array<{ mesh: Mesh; center: Vector3; phase: number; radius: number }> = [];
   private materials = new Map<ParticleColor, StandardMaterial>();
+  private spark!: ParticleSystem;
+  private smoke!: ParticleSystem;
+  private slash!: ParticleSystem;
 
   constructor(private scene: Scene) {
     const defs: Record<ParticleColor, Color3> = {
@@ -63,6 +69,20 @@ export class Effects {
     flyMat.diffuseColor = new Color3(1, 0.9, 0.4);
     flyMat.emissiveColor = new Color3(1, 0.8, 0.25);
     flyMat.disableLighting = true;
+    // Sprite-based VFX from the Kenney Particle Pack
+    this.spark = this.buildSpriteSystem('fx-spark-sys', 'spark_05.png', 260, {
+      minSize: 0.3, maxSize: 0.85, minLife: 0.14, maxLife: 0.38, speed: 9, gravity: -9,
+      color1: new Color4(1, 0.9, 0.5, 1), color2: new Color4(1, 0.5, 0.15, 1), additive: true,
+    });
+    this.slash = this.buildSpriteSystem('fx-slash-sys', 'slash_01.png', 60, {
+      minSize: 0.8, maxSize: 1.7, minLife: 0.13, maxLife: 0.26, speed: 3.5, gravity: 0,
+      color1: new Color4(1, 1, 0.85, 1), color2: new Color4(0.6, 0.8, 1, 1), additive: true,
+    });
+    this.smoke = this.buildSpriteSystem('fx-smoke-sys', 'smoke_03.png', 120, {
+      minSize: 0.8, maxSize: 2.2, minLife: 0.4, maxLife: 1.0, speed: 2.2, gravity: 1.5,
+      color1: new Color4(0.5, 0.45, 0.55, 0.8), color2: new Color4(0.25, 0.22, 0.3, 0.5), additive: false,
+    });
+
     for (let i = 0; i < 36; i++) {
       const mesh = MeshBuilder.CreateBox(`firefly-${i}`, { width: 0.09, height: 0.09, depth: 0.09 }, scene);
       mesh.material = flyMat;
@@ -74,6 +94,59 @@ export class Effects {
         radius: 3 + Math.random() * 9,
       });
     }
+  }
+
+  private buildSpriteSystem(
+    name: string,
+    texture: string,
+    capacity: number,
+    cfg: {
+      minSize: number; maxSize: number; minLife: number; maxLife: number;
+      speed: number; gravity: number; color1: Color4; color2: Color4; additive: boolean;
+    },
+  ): ParticleSystem {
+    const ps = new ParticleSystem(name, capacity, this.scene);
+    ps.particleTexture = new Texture(`/assets/vfx/${texture}`, this.scene);
+    ps.emitter = new Vector3(0, -200, 0);
+    ps.minEmitBox = new Vector3(-0.15, -0.15, -0.15);
+    ps.maxEmitBox = new Vector3(0.15, 0.15, 0.15);
+    ps.color1 = cfg.color1;
+    ps.color2 = cfg.color2;
+    ps.colorDead = new Color4(0, 0, 0, 0);
+    ps.minSize = cfg.minSize;
+    ps.maxSize = cfg.maxSize;
+    ps.minLifeTime = cfg.minLife;
+    ps.maxLifeTime = cfg.maxLife;
+    ps.emitRate = 0;
+    ps.blendMode = cfg.additive ? ParticleSystem.BLENDMODE_ADD : ParticleSystem.BLENDMODE_STANDARD;
+    ps.gravity = new Vector3(0, cfg.gravity, 0);
+    ps.direction1 = new Vector3(-cfg.speed, cfg.speed * 0.6, -cfg.speed);
+    ps.direction2 = new Vector3(cfg.speed, cfg.speed, cfg.speed);
+    ps.minAngularSpeed = -Math.PI;
+    ps.maxAngularSpeed = Math.PI;
+    ps.start();
+    return ps;
+  }
+
+  /** Spark burst on a melee hit. */
+  hitSpark(pos: Vector3, kind: 'enemy' | 'player' = 'enemy') {
+    this.spark.emitter = pos.clone();
+    this.spark.color1 = kind === 'enemy'
+      ? new Color4(1, 0.88, 0.45, 1)
+      : new Color4(1, 0.35, 0.3, 1);
+    this.spark.manualEmitCount += 18;
+  }
+
+  /** Big slash flash in front of the player. */
+  slashFlash(pos: Vector3) {
+    this.slash.emitter = pos.clone();
+    this.slash.manualEmitCount += 6;
+  }
+
+  /** Dust / death puff. */
+  smokePuff(pos: Vector3, count = 10) {
+    this.smoke.emitter = pos.clone();
+    this.smoke.manualEmitCount += count;
   }
 
   burst(pos: Vector3, color: ParticleColor, count = 14, speed = 6, up = 4, life = 0.55) {

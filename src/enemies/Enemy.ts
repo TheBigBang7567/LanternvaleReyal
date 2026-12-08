@@ -8,6 +8,7 @@ import {
   MeshBuilder,
 } from '@babylonjs/core';
 import { VoxelWorld } from '../world/VoxelWorld';
+import { AnimationRig } from '../assets/AssetLibrary';
 
 export type EnemyKind = 'slime' | 'golem';
 
@@ -49,6 +50,9 @@ export class Enemy {
   private squashPhase = Math.random() * Math.PI * 2;
   private wanderTarget: Vector3 | null = null;
   private wanderTimer = 0;
+  private rig: AnimationRig | null = null;
+  private lastMoveSpeed = 0;
+  private deathAnimDone = false;
 
   readonly stats: (typeof STATS)[EnemyKind];
 
@@ -164,6 +168,21 @@ export class Enemy {
     return { mat, body, eyeL, eyeR, armL, armR };
   }
 
+  /** Replace the procedural block body with an animated GLB creature. */
+  attachRig(rig: AnimationRig) {
+    const existing = this.root.getChildMeshes();
+    this.rig = rig;
+    rig.model.holder.parent = this.root;
+    rig.model.holder.position.set(0, 0, 0);
+    rig.model.holder.rotation.set(0, 0, 0);
+    for (const mesh of existing) mesh.setEnabled(false);
+    rig.play(['idle'], true);
+  }
+
+  get hasRig(): boolean {
+    return this.rig !== null;
+  }
+
   takeDamage(damage: number, fromPos: Vector3, heavy: boolean): boolean {
     if (this.dead) return false;
     this.hp -= damage;
@@ -177,6 +196,7 @@ export class Enemy {
       this.velocity.x += dir.x * kb * (heavy ? 1.6 : 1);
       this.velocity.z += dir.z * kb * (heavy ? 1.6 : 1);
     }
+    this.rig?.flash(new Color3(1, 1, 1), 0.1 + (heavy ? 0.06 : 0));
     this.events.onHit(this, damage);
     if (this.hp <= 0) {
       this.hp = 0;
@@ -193,7 +213,16 @@ export class Enemy {
   }
 
   update(dt: number, playerPos: Vector3) {
-    if (this.dead) return;
+    if (this.dead) {
+      if (this.rig) {
+        if (!this.deathAnimDone) {
+          this.deathAnimDone = true;
+          this.rig.play(['die', 'death'], false, 1);
+        }
+        this.rig.update(dt);
+      }
+      return;
+    }
     this.flashTimer = Math.max(0, this.flashTimer - dt);
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     this.stateTimer -= dt;
@@ -267,6 +296,8 @@ export class Enemy {
       }
     }
 
+    this.lastMoveSpeed = Math.hypot(moveX, moveZ);
+
     // Apply movement + knockback decay
     this.velocity.x *= Math.max(0, 1 - dt * 6);
     this.velocity.z *= Math.max(0, 1 - dt * 6);
@@ -291,6 +322,22 @@ export class Enemy {
 
   private animate(dt: number, distToPlayer: number) {
     this.squashPhase += dt * (distToPlayer < 22 ? 9 : 4);
+
+    if (this.rig) {
+      this.rig.update(dt);
+      const speed = this.lastMoveSpeed;
+      if (this.state === 'windup') {
+        this.rig.play(['idle'], true, 0.55);
+      } else if (this.state === 'strike') {
+        this.rig.play(['attack'], false, 1.4);
+      } else if (speed > 0.2) {
+        this.rig.play(['run', 'walk', 'sprint'], true, Math.max(0.7, Math.min(1.6, speed / 3)));
+      } else {
+        this.rig.play(['idle'], true, 1);
+      }
+      this.bodyMesh.rotation.y = 0;
+      return;
+    }
     if (this.kind === 'slime') {
       const sq = Math.sin(this.squashPhase);
       this.bodyMesh.scaling.y = 1 + sq * 0.18;
