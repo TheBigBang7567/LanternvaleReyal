@@ -1,1 +1,107 @@
-# LanternvaleReyal
+# 🏮 Lantern Vale
+
+A **fast-paced voxel open-world combat game** built with **Babylon.js + TypeScript**.
+Everything is made of cubes: the terrain, the knight, the enemies, the lanterns, even the particles.
+
+> **Play the prototype:** `npm install && npm run dev` → http://localhost:5173
+
+---
+
+## 🎮 Controls
+
+| Action | Input |
+| --- | --- |
+| Move | `W A S D` / arrows |
+| Look | Mouse (pointer lock; drag-to-look if blocked) |
+| Light attack (3-hit combo) | `Left click` or `J` |
+| Heavy attack (stagger + more damage) | `Right click` or `K` |
+| Jump | `Space` |
+| Dash (i-frames, costs stamina) | `Shift` |
+| Release mouse | `Esc` |
+
+Pick up 🏮 **lantern shards** dropped by enemies — they heal you.
+Fight 🟢 **Slimes** and the 🗿 **Vale Golem** (boss). Kill the golem and a new, bigger wave arrives.
+
+---
+
+## ✅ What's built (M0 – M3)
+
+### M0 — Foundation
+- Vite + TypeScript + Babylon.js, strict mode, zero-asset build.
+- Dusk skybox (procedural gradient), exponential fog, moon, glow layer, tone mapping.
+- DOM HUD: HP / stamina bars, combo counter, boss health bar, toasts, damage vignette, floating damage numbers.
+
+### M1 — Voxel world
+- Seeded value-noise + fBm heightmap (96×96 voxels), flattened spawn plaza.
+- **Chunked thin-instance rendering**: one mesh per `chunk × voxel type`, thousands of cubes per draw call.
+- Biome-by-height materials (sand → grass → stone → snow), dirt/stone strata, procedurally scattered trees and rocks.
+- 14 hand-placed lantern posts with pooled point lights that follow the player (only the 10 nearest are lit).
+- Bilinear heightmap collision — no physics engine needed for terrain.
+
+### M2 — Player
+- Procedural voxel knight (body, hat + head lantern, arms, legs, sword) with walk/air/attack/dash poses.
+- Camera-relative movement, third-person orbit camera with terrain-aware collision and smoothing.
+- Jump, stamina-gated dash with invulnerability frames, knockback.
+
+### M3 — Combat
+- 3-hit light combo with input buffering + a heavy attack; arc + range hit detection in the facing direction.
+- Hitstop, camera shake, pooled voxel particles (hit bursts, slash arcs), synthesized WebAudio SFX.
+- Enemy state machine: idle wander → chase → windup → strike → recover, plus stagger and death.
+- Two enemy types with distinct scale, speed, damage and animation; boss health bar and wave escalation.
+- Shard drops with magnet pickup, healing, and score tracking.
+
+---
+
+## 🗺️ Roadmap (next milestones)
+
+| Milestone | Contents |
+| --- | --- |
+| **M4 — Streaming world** | Replace the fixed 96² island with an infinite chunk grid (load/unload around the player, LOD for distant chunks, worker-thread meshing). |
+| **M5 — Biomes & landmarks** | Noise-driven biomes (mire, pinewood, ashlands), ruined shrines, lantern villages with NPCs, a boss arena. |
+| **M6 — Combat depth** | Lock-on, parry/perfect-dodge, weapon movesets, enemy attack telegraphs, elite variants, ranged lantern-bolt skill. |
+| **M7 — Progression** | Shard economy, lantern upgrades, ability tree, loot rarity, save/load (localStorage → backend later). |
+| **M8 — Presentation** | Day/night cycle driven by lit lanterns, dynamic music, screen-space outlines, post FX, mobile/touch controls. |
+| **M9 — Online** | Supabase-backed accounts & leaderboards, then co-op via a lightweight authoritative server. |
+
+---
+
+## 🧱 Project layout
+
+```
+src/
+  main.ts                 boot + start screen + DOM glue
+  style.css               HUD / start screen styling
+  game/
+    Game.ts               engine, scene, camera, spawning, game loop, combat resolution
+    Input.ts              keyboard/mouse + pointer lock (drag fallback)
+    Effects.ts            pooled voxel particles + ambient fireflies
+    Shards.ts             lantern shard pickups (magnet, bob, lifetime)
+    Sound.ts              tiny WebAudio synth (no audio files)
+  world/
+    Noise.ts              seeded value noise + fBm
+    VoxelWorld.ts         heightmap, chunk meshing, lanterns, height queries
+  player/
+    Player.ts             knight model, movement, dash, attack state machine
+  enemies/
+    Enemy.ts              slime + golem models, AI state machine, damage/knockback
+  ui/
+    HUD.ts                bars, combo, boss bar, toasts
+scripts/
+  smoke.ts                headless state-machine test (Babylon NullEngine)
+```
+
+## 🛠️ Scripts
+
+```bash
+npm run dev      # dev server on 0.0.0.0:5173
+npm run build    # tsc typecheck + production bundle
+npm run preview  # serve the production build
+npx tsx scripts/smoke.ts   # headless world/AI/combat smoke test
+```
+
+## ⚡ Performance notes
+
+- Terrain = thin instances grouped per chunk/type; ~250 draw calls for the whole vale.
+- Particles, fireflies, shards and lantern lights are pooled — no per-frame allocation.
+- Only the 10 nearest lanterns own point lights.
+- No physics library: heightmap collision + hand-tuned gravity.
