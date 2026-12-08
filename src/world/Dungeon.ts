@@ -49,6 +49,10 @@ interface Room {
   type: Cell;
 }
 
+export const GUARD_HALL = { c0: 6, c1: 14, r0: 12, r1: 17 };
+export const ARENA_ROOM = { c0: 3, c1: 17, r0: 21, r1: 31 };
+export const ENTRANCE_ROOM = { c0: 9, c1: 11, r0: 0, r1: 5 };
+
 const ROOMS: Room[] = [
   { c0: 9, c1: 11, r0: 0, r1: 5, type: Cell.Floor }, // entry hall under the shaft
   { c0: 9, c1: 11, r0: 6, r1: 11, type: Cell.Floor }, // corridor
@@ -113,6 +117,30 @@ export class Dungeon {
     this.exitPad = new Vector3(this.cellCenterX(10), this.floorY, this.cellCenterZ(4));
     this.entrancePad = new Vector3(0, this.surfaceY, DUNGEON_PIT.z1 + 1.1);
     this.generateLayout();
+  }
+
+  // --------------------------------------------------------- public helpers
+  /** World-space centre of a grid cell, on the dungeon floor. */
+  cellPoint(col: number, row: number): Vector3 {
+    return new Vector3(this.cellCenterX(col), this.floorY, this.cellCenterZ(row));
+  }
+
+  /** True when a cell exists and a character can stand in it. */
+  isOpenCell(col: number, row: number): boolean {
+    return this.cellAt(col, row) !== Cell.Solid;
+  }
+
+  rowAt(z: number): number {
+    return this.rowOf(z);
+  }
+
+  colAt(x: number): number {
+    return this.colOf(x);
+  }
+
+  /** Z of the boundary line between two adjacent rows. */
+  rowBoundaryZ(row: number): number {
+    return (this.cellCenterZ(row) + this.cellCenterZ(row + 1)) / 2;
   }
 
   // ------------------------------------------------------------- coordinates
@@ -302,9 +330,7 @@ export class Dungeon {
     for (const [col, row] of COLUMNS) {
       place('dungeon/column.glb', this.cellCenterX(col), floorY, this.cellCenterZ(row), 0, 3);
     }
-    // Arena gate at the entrance to the boss room
-    place('dungeon/gate.glb', this.cellCenterX(10), floorY, this.cellCenterZ(21) - 0.45, 0, 2.6);
-    place('dungeon/gate.glb', this.cellCenterX(10), floorY, this.cellCenterZ(20) + 0.45, Math.PI, 2.6);
+    // The arena portcullis is spawned by DungeonEncounter so it can open.
 
     // ---- dressing ---------------------------------------------------------
     const barrels: Array<[number, number]> = [

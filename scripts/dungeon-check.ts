@@ -2,7 +2,15 @@
 // placement and the carved shrine shaft. Run: npx tsx scripts/dungeon-check.ts
 import { NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import { VoxelWorld } from '../src/world/VoxelWorld';
-import { Dungeon, dungeonCarveRects, DUNGEON_COLS, DUNGEON_ROWS } from '../src/world/Dungeon';
+import {
+  Dungeon,
+  dungeonCarveRects,
+  DUNGEON_COLS,
+  DUNGEON_ROWS,
+  GUARD_HALL,
+  ARENA_ROOM,
+} from '../src/world/Dungeon';
+import { encounterLayout, ENCOUNTER_CELLS } from '../src/world/EncounterLayout';
 
 (globalThis as any).window ??= { addEventListener: () => {}, removeEventListener: () => {} };
 (globalThis as any).document ??= { addEventListener: () => {}, removeEventListener: () => {} };
@@ -115,6 +123,86 @@ check(
   'ceiling clears the player',
   `${(dungeon.ceilingY - dungeon.floorY).toFixed(2)}u`,
 );
+
+// ---- 4c. dungeon encounter layout ---------------------------------------
+const layout = encounterLayout(dungeon, 0);
+const layoutWave2 = encounterLayout(dungeon, 2);
+
+check(
+  ENCOUNTER_CELLS.every((c) => dungeon.isOpenCell(c.col, c.row)),
+  'every encounter anchor sits on a walkable cell',
+  `${ENCOUNTER_CELLS.length} anchors`,
+);
+
+const guardsInHall = layout.guards.every((g) => {
+  const col = dungeon.colAt(g.x);
+  const row = dungeon.rowAt(g.z);
+  return col >= GUARD_HALL.c0 && col <= GUARD_HALL.c1 && row >= GUARD_HALL.r0 && row <= GUARD_HALL.r1;
+});
+check(guardsInHall, 'guards spawn inside the guard hall', `${layout.guards.length} guards`);
+check(
+  layoutWave2.guards.length > layout.guards.length,
+  'later waves add guards',
+  `${layout.guards.length} -> ${layoutWave2.guards.length}`,
+);
+
+check(
+  dungeon.rowAt(layout.boss.z) >= ARENA_ROOM.r0 &&
+    dungeon.rowAt(layout.boss.z) <= ARENA_ROOM.r1 &&
+    !world.isBlocked(layout.boss.x, layout.boss.z, dungeon.floorY),
+  'boss spawns on open arena floor',
+  `(${layout.boss.x.toFixed(1)}, ${layout.boss.z.toFixed(1)})`,
+);
+check(
+  dungeon.rowAt(layout.chest.z) > dungeon.rowAt(layout.boss.z) &&
+    !world.isBlocked(layout.chest.x, layout.chest.z, dungeon.floorY),
+  'chest sits deeper in the arena than the boss spawn',
+  `(${layout.chest.x.toFixed(1)}, ${layout.chest.z.toFixed(1)})`,
+);
+
+const gate = layout.gate;
+const gateRowA = dungeon.rowAt(gate.z + 0.2);
+const gateRowB = dungeon.rowAt(gate.z - 0.2);
+check(
+  gateRowA === 20 && gateRowB === 21,
+  'portcullis line splits corridor from arena',
+  `rows ${gateRowA}/${gateRowB}`,
+);
+check(
+  gate.bars.length === 3 && gate.x1 - gate.x0 >= 2.9 && gate.maxY - gate.minY > 3,
+  'portcullis spans the full corridor mouth',
+  `${(gate.x1 - gate.x0).toFixed(1)}u wide, ${(gate.maxY - gate.minY).toFixed(1)}u tall`,
+);
+
+// The portcullis collider must actually seal the arena mouth, and reopening
+// must restore passage (this is the VoxelWorld runtime blocker path).
+const blocker = {
+  minX: gate.x0,
+  maxX: gate.x1,
+  minZ: gate.z - 0.3,
+  maxZ: gate.z + 0.3,
+  minY: gate.minY - 1,
+  maxY: gate.maxY,
+  active: true,
+};
+world.blockers.push(blocker);
+const sealed = [
+  [gate.bars[0].x, gate.z],
+  [gate.bars[1].x, gate.z],
+  [gate.bars[2].x, gate.z],
+].every(([x, z]) => world.isBlocked(x, z, dungeon.floorY));
+check(sealed, 'closed portcullis blocks the arena mouth');
+check(
+  !world.isBlocked(gate.bars[1].x, gate.z - 1.5, dungeon.floorY) &&
+    !world.isBlocked(gate.bars[1].x, gate.z + 1.5, dungeon.floorY),
+  'portcullis only blocks its own tile depth',
+);
+blocker.active = false;
+check(
+  !world.isBlocked(gate.bars[1].x, gate.z, dungeon.floorY),
+  'opened portcullis restores passage',
+);
+world.blockers.length = 0;
 
 // ---- 5. player-relative spawn placement ----------------------------------
 const fakePlayer = arenaCenterClone();

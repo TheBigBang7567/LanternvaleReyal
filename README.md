@@ -91,6 +91,32 @@ entry hall ── corridor ── guard hall ── corridor ── ORC BRUTE AR
 - **Audio** — a filtered 55 Hz / 82.5 Hz drone crossfades in, with occasional settling
   creaks, so the dungeon sounds different from the vale.
 
+### Dungeon population — the guard hall encounter
+
+The dungeon isn't random-spawn territory any more; it runs an authored encounter
+owned by `src/game/Encounter.ts`.
+
+| Phase | What happens |
+| --- | --- |
+| **idle** | The hall is quiet. Walking past row 8 wakes it. |
+| **guards** | A portcullis **slams down** at the arena mouth (`VoxelWorld.blockers` runtime collider) and 4 critters rise in the guard hall. |
+| **boss** | Clear the guards → the gate grinds open → the **Orc Brute** walks out of the dark. |
+| **loot** | Kill it → a chest crashes into the far end of the arena. |
+| **cleared** | Step on the chest: **+22 shards, +45 HP**, gold burst. 26 s later the next wave begins. |
+
+**Two phases.** At 50 % health the Brute *enrages* — `Enemy.enrage()` gives it
++45 % speed, +30 % damage, faster recoveries, a red-hot emissive tint, and a new
+**ground slam**: it plants its feet, telegraphed by a glowing wind-up, then sends
+out a 5.4u shockwave. The ring damages anyone on the ground inside it — **jump to
+dodge**, so the movement kit is the answer to the attack.
+
+Every wind-up now glows hot (`Enemy.telegraph`), so swings are readable instead
+of instantaneous.
+
+**Waves.** Each cleared wave raises the boss HP scale (+28 % per wave) and the
+guard count (`4 + wave × 2`, capped at 10), both derived from the pure
+`encounterLayout(dungeon, wave)` helper so they can be validated headlessly.
+
 ### Monster placement
 
 `Game.randomSpawnPos()` is now **player-relative** instead of world-origin-relative:
@@ -102,8 +128,10 @@ entry hall ── corridor ── guard hall ── corridor ── ORC BRUTE AR
 - ground height is resolved with the y-aware query so nothing floats or sinks.
 
 `scripts/dungeon-check.ts` asserts all of it headlessly: shaft open, floor claims
-ground, walls block, **264/264 floor tiles reachable**, arena walkable, and
-300/300 spawn samples valid.
+ground, walls block, **264/264 floor tiles reachable**, arena walkable, 300/300
+spawn samples valid, and the whole encounter layout — guards inside the guard hall,
+boss and chest on open arena floor, the portcullis splitting rows 20/21, and the
+gate collider sealing then releasing the arena mouth.
 
 ## 🎨 Art & audio (CC0)
 
@@ -145,7 +173,8 @@ src/
   game/
     Game.ts               engine, scene, camera, spawning, game loop, combat resolution
     Input.ts              keyboard/mouse + pointer lock (drag fallback)
-    Effects.ts            pooled voxel particles + ambient fireflies
+    Effects.ts            pooled voxel particles, fireflies, shockwave rings
+    Encounter.ts          guard hall → portcullis → 2-phase boss → chest → waves
     Shards.ts             lantern shard pickups (magnet, bob, lifetime)
     Sound.ts              tiny WebAudio synth (no audio files)
   world/
@@ -161,6 +190,7 @@ src/
     AudioBank.ts          sample playback (HTMLAudio clones)
   world/
     Dungeon.ts            tile-built underground level, collision + arena queries
+    EncounterLayout.ts    pure (Babylon-free) encounter positions + wave scaling
     Props.ts              hand-placed shrine/dungeon/nature/castle props
   ui/
     HUD.ts                bars, combo, boss bar, toasts
@@ -176,7 +206,7 @@ npm run build    # tsc typecheck + production bundle
 npm run preview  # serve the production build
 npx tsx scripts/smoke.ts        # headless world/AI/combat smoke test
 npx tsx scripts/asset-check.ts  # parses every bundled GLB, checks textures + animations
-npx tsx scripts/dungeon-check.ts # layout connectivity, collision + spawn placement
+npx tsx scripts/dungeon-check.ts # layout, collision, spawns + encounter layout/gate
 ```
 
 ## ⚡ Performance notes
