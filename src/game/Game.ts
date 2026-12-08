@@ -1,5 +1,6 @@
 import {
   Engine,
+  PointLight,
   Scene,
   FreeCamera,
   Vector3,
@@ -12,6 +13,7 @@ import {
   StandardMaterial,
   DynamicTexture,
   Matrix,
+  Mesh,
   ShadowGenerator,
 } from '@babylonjs/core';
 import { VoxelWorld } from '../world/VoxelWorld';
@@ -51,6 +53,12 @@ export class Game {
 
   private enemies: Enemy[] = [];
   private lanternLights;
+  private hemi!: HemisphericLight;
+  private sky!: Mesh;
+  private playerTorch!: PointLight;
+  private atmosphere = 0;
+  private wasUnderground = false;
+  private dripTimer = 14;
   private glow: GlowLayer;
   private boss: Enemy | null = null;
   private bossSpawnTimer = 999;
@@ -136,6 +144,7 @@ export class Game {
     sky.infiniteDistance = true;
     sky.isPickable = false;
     sky.applyFog = false;
+    this.sky = sky;
 
     // A distant moon
     const moon = MeshBuilder.CreateBox('moon', { size: 26 }, this.scene);
@@ -154,6 +163,13 @@ export class Game {
     hemi.intensity = 0.55;
     hemi.diffuse = new Color3(0.6, 0.65, 0.95);
     hemi.groundColor = new Color3(0.18, 0.14, 0.22);
+    this.hemi = hemi;
+
+    // Personal light that fades in underground so the player is never blind.
+    this.playerTorch = new PointLight('player-torch', new Vector3(0, -100, 0), this.scene);
+    this.playerTorch.diffuse = new Color3(1, 0.72, 0.42);
+    this.playerTorch.intensity = 0;
+    this.playerTorch.range = 14;
 
     this.sun = new DirectionalLight('sun', new Vector3(-0.5, -1, 0.35), this.scene);
     this.sun.intensity = 0.85;
@@ -364,6 +380,8 @@ export class Game {
     }
 
     this.updatePortals(rawDt);
+    this.dungeon?.update(rawDt, this.time);
+    this.updateAtmosphere(rawDt);
     this.effects.update(rawDt, this.player.position, this.time);
     this.world.updateLanternLights(this.lanternLights, this.player.position, this.time);
     this.updateCamera(rawDt);
@@ -448,6 +466,75 @@ export class Game {
       new Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s),
     );
     this.camera.setTarget(target);
+  }
+
+  // ------------------------------------------------------------ atmosphere
+  private static readonly FOG_SURFACE = new Color3(0.3, 0.22, 0.32);
+  private static readonly FOG_DUNGEON = new Color3(0.015, 0.015, 0.03);
+  private static readonly HEMI_SURFACE = new Color3(0.6, 0.65, 0.95);
+  private static readonly HEMI_DUNGEON = new Color3(0.32, 0.22, 0.18);
+  private static readonly CLEAR_SURFACE = new Color4(0.06, 0.07, 0.14, 1);
+  private static readonly CLEAR_DUNGEON = new Color4(0.006, 0.006, 0.012, 1);
+
+  /**
+   * Crossfades the whole scene between "dusk over the vale" and "torch-lit
+   * dungeon": hemisphere + sun light, fog, clear colour, glow, exposure, sky
+   * visibility, a personal torch and the audio drone.
+   */
+  private updateAtmosphere(dt: number) {
+    const dungeon = this.dungeon;
+    const underground = dungeon
+      ? dungeon.isUnderground(this.player.position) &&
+        this.player.position.y < dungeon.surfaceY - 3
+      : false;
+
+    // entering / leaving feedback
+    if (underground && !this.wasUnderground) {
+      this.hud.toast('🕯️ The air turns cold and still…', 2);
+      this.sound.ambientCreak();
+      this.dripTimer = 6;
+    } else if (!underground && this.wasUnderground) {
+      this.hud.toast('🌤️ Daylight and lantern smoke…', 2);
+    }
+    this.wasUnderground = underground;
+
+    const target = underground ? 1 : 0;
+    this.atmosphere += (target - this.atmosphere) * Math.min(1, dt * 2.6);
+    if (Math.abs(this.atmosphere - target) < 0.002) this.atmosphere = target;
+    const t = this.atmosphere;
+
+    this.hemi.intensity = 0.55 * (1 - t) + 0.1 * t;
+    Color3.LerpToRef(Game.HEMI_SURFACE, Game.HEMI_DUNGEON, t, this.hemi.diffuse);
+    this.hemi.groundColor = new Color3(0.18 * (1 - t) + 0.05 * t, 0.14 * (1 - t) + 0.04 * t, 0.22 * (1 - t) + 0.05 * t);
+
+    this.sun.intensity = 0.85 * (1 - t) + 0.02 * t;
+
+    this.scene.fogDensity = 0.016 * (1 - t) + 0.055 * t;
+    Color3.LerpToRef(Game.FOG_SURFACE, Game.FOG_DUNGEON, t, this.scene.fogColor);
+    Color4.LerpToRef(Game.CLEAR_SURFACE, Game.CLEAR_DUNGEON, t, this.scene.clearColor);
+
+    this.glow.intensity = 0.65 + 0.5 * t;
+    this.scene.imageProcessingConfiguration.exposure = 1.15 + 0.25 * t;
+    this.sky.visibility = 1 - 0.9 * t;
+
+    this.playerTorch.intensity = 1.6 * t;
+    this.playerTorch.position.set(
+      this.player.position.x,
+      this.player.position.y + 2.2,
+      this.player.position.z,
+    );
+
+    this.sound.setAmbience(t);
+    this.effects.dungeonDust(t > 0.45, this.player.position);
+
+    // occasional settling-stone creaks
+    if (t > 0.55) {
+      this.dripTimer -= dt;
+      if (this.dripTimer <= 0) {
+        this.dripTimer = 9 + Math.random() * 16;
+        this.sound.ambientCreak();
+      }
+    }
   }
 
   // --------------------------------------------------------------- portals

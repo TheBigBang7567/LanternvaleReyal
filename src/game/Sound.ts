@@ -99,6 +99,44 @@ export class Sound {
     this.tone(140, 0.7, 'square', 0.1, 70);
   }
 
+  // ---- dungeon ambience ---------------------------------------------------
+  private drone: { gain: GainNode } | null = null;
+
+  /** 0 = surface, 1 = deep underground. Crossfades a low drone. */
+  setAmbience(level: number) {
+    if (!this.ctx) return;
+    if (!this.drone) {
+      try {
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 260;
+        const low = this.ctx.createOscillator();
+        low.type = 'sine';
+        low.frequency.value = 55;
+        const fifth = this.ctx.createOscillator();
+        fifth.type = 'triangle';
+        fifth.frequency.value = 82.5;
+        low.connect(filter);
+        fifth.connect(filter);
+        filter.connect(gain).connect(this.ctx.destination);
+        low.start();
+        fifth.start();
+        this.drone = { gain };
+      } catch {
+        return;
+      }
+    }
+    const target = Math.max(0, Math.min(1, level)) * 0.055;
+    this.drone.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.5);
+  }
+
+  /** Occasional creak / settling stone while underground. */
+  ambientCreak() {
+    this.bank.playOne(['rpg/creak1.ogg', 'rpg/creak2.ogg'], 0.3, 0.2);
+  }
+
   /** Called every frame; plays a footstep sample on a stride interval. */
   footsteps(dt: number, movingSpeed: number, onGround: boolean) {
     if (!onGround || movingSpeed < 2.5) {

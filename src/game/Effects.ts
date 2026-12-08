@@ -30,6 +30,7 @@ export class Effects {
   private fireflies: Array<{ mesh: Mesh; center: Vector3; phase: number; radius: number }> = [];
   private materials = new Map<ParticleColor, StandardMaterial>();
   private spark!: ParticleSystem;
+  private dust!: ParticleSystem;
   private smoke!: ParticleSystem;
   private slash!: ParticleSystem;
 
@@ -78,6 +79,14 @@ export class Effects {
       minSize: 0.8, maxSize: 1.7, minLife: 0.13, maxLife: 0.26, speed: 3.5, gravity: 0,
       color1: new Color4(1, 1, 0.85, 1), color2: new Color4(0.6, 0.8, 1, 1), additive: true,
     });
+    this.dust = this.buildSpriteSystem('fx-dust-sys', 'magic_02.png', 220, {
+      minSize: 0.05, maxSize: 0.14, minLife: 2.6, maxLife: 6, speed: 0.35, gravity: 0.12,
+      color1: new Color4(0.75, 0.8, 1.0, 0.45), color2: new Color4(0.55, 0.6, 0.9, 0.2), additive: true,
+    });
+    this.dust.minEmitBox = new Vector3(-7, -1, -7);
+    this.dust.maxEmitBox = new Vector3(7, 3, 7);
+    this.dust.emitRate = 0;
+
     this.smoke = this.buildSpriteSystem('fx-smoke-sys', 'smoke_03.png', 120, {
       minSize: 0.8, maxSize: 2.2, minLife: 0.4, maxLife: 1.0, speed: 2.2, gravity: 1.5,
       color1: new Color4(0.5, 0.45, 0.55, 0.8), color2: new Color4(0.25, 0.22, 0.3, 0.5), additive: false,
@@ -147,6 +156,12 @@ export class Effects {
   smokePuff(pos: Vector3, count = 10) {
     this.smoke.emitter = pos.clone();
     this.smoke.manualEmitCount += count;
+  }
+
+  /** Slow drifting motes that hang in the dungeon air. */
+  dungeonDust(active: boolean, center: Vector3) {
+    this.dust.emitter = center.clone();
+    this.dust.emitRate = active ? 14 : 0;
   }
 
   burst(pos: Vector3, color: ParticleColor, count = 14, speed = 6, up = 4, life = 0.55) {

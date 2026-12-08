@@ -20,6 +20,7 @@ export const DUNGEON_ROWS = 32;
 export const DUNGEON_ORIGIN_X = -10.5; // world X of column 0's west edge
 export const DUNGEON_ORIGIN_Z = -12.5; // world Z of row 0's north edge (shrine)
 export const DUNGEON_DEPTH = 15; // units below the surface
+export const CEILING_HEIGHT = 3.3; // matches the 3x-scaled 1.1u wall tiles
 
 /** The shrine opening: 3x3 shaft directly above the entry room. */
 export const DUNGEON_PIT = {
@@ -78,6 +79,7 @@ const COLUMNS: Array<[number, number]> = [
  */
 export class Dungeon {
   readonly floorY: number;
+  readonly ceilingY: number;
   readonly surfaceY: number;
   readonly arenaCenter: Vector3;
   readonly entrancePad: Vector3; // on the surface, beside the shrine
@@ -86,6 +88,7 @@ export class Dungeon {
 
   private cells = new Uint8Array(DUNGEON_COLS * DUNGEON_ROWS);
   private lights: PointLight[] = [];
+  private torchLights: Array<{ light: PointLight; base: number; phase: number }> = [];
   private root: TransformNode;
 
   constructor(
@@ -96,6 +99,7 @@ export class Dungeon {
     this.root = new TransformNode('dungeon', scene);
     this.surfaceY = world.getGroundHeight(0, DUNGEON_PIT.z1 + 1);
     this.floorY = this.surfaceY - DUNGEON_DEPTH;
+    this.ceilingY = this.floorY + CEILING_HEIGHT;
     this.arenaCenter = new Vector3(
       this.cellCenterX(10),
       this.floorY,
@@ -133,7 +137,24 @@ export class Dungeon {
     this.cells[row * DUNGEON_COLS + col] = type;
   }
 
-  private generateLayout() {
+  /** Cells directly beneath the open shrine shaft (no ceiling there). */
+  private underPit(col: number, row: number): boolean {
+    const x = this.cellCenterX(col);
+    const z = this.cellCenterZ(row);
+    return (
+      x > DUNGEON_PIT.x0 && x < DUNGEON_PIT.x1 && z > DUNGEON_PIT.z0 && z < DUNGEON_PIT.z1
+    );
+  }
+
+  /** Public helper used by tests + atmosphere code. */
+  hasCeilingAt(x: number, z: number): boolean {
+    const col = this.colOf(x);
+    const row = this.rowOf(z);
+    if (!this.isWalkableCell(col, row)) return false;
+    return !this.underPit(col, row);
+  }
+
+  generateLayout() {
     for (const room of ROOMS) {
       for (let r = room.r0; r <= room.r1; r++) {
         for (let c = room.c0; c <= room.c1; c++) this.setCell(c, r, room.type);
@@ -216,7 +237,7 @@ export class Dungeon {
     }
 
     const batches = new Map<string, Mesh[]>();
-    const place = (key: string, x: number, y: number, z: number, yaw = 0, scaleY = 1) => {
+    const place = (key: string, x: number, y: number, z: number, yaw = 0, scaleY = 1, flipX = false) => {
       const template = templates.get(key);
       if (!template) return;
       const clone = template.clone(`${key}#${batches.get(key)?.length ?? 0}`);
@@ -225,7 +246,8 @@ export class Dungeon {
       clone.isVisible = true;
       clone.isPickable = false;
       clone.position.set(x, y, z);
-      clone.rotation.y = yaw;
+      // Flipped clones render their underside (used for ceiling tiles).
+      clone.rotation.set(flipX ? Math.PI : 0, yaw, 0);
       clone.scaling.set(1, scaleY, 1);
       const list = batches.get(key) ?? [];
       list.push(clone);
@@ -241,6 +263,13 @@ export class Dungeon {
         if (cell === Cell.Solid) continue;
         const x = this.cellCenterX(col);
         const z = this.cellCenterZ(row);
+        // Ceiling: flipped floor tiles at wall height, skipped above the shaft
+        // so the entrance stays open to the sky.
+        if (!this.underPit(col, row)) {
+          const ceilingKey = (col * 5 + row * 3) % 9 === 0 ? 'dungeon/floor-detail.glb' : 'dungeon/floor.glb';
+          place(ceilingKey, x, this.ceilingY, z, 0, 1, true);
+        }
+
         const detail = (col * 7 + row * 13) % 11 === 0;
         const floorKey =
           cell === Cell.Arena
@@ -469,7 +498,24 @@ export class Dungeon {
       light.intensity = 1.1;
       light.range = range;
       this.lights.push(light);
+      this.torchLights.push({ light, base: 1.1, phase: Math.random() * Math.PI * 2 });
     }
+  }
+
+  /** Torch flicker - cheap noise on the point light intensities. */
+  update(dt: number, time: number) {
+    for (const torch of this.torchLights) {
+      const wobble =
+        Math.sin(time * 9 + torch.phase) * 0.09 +
+        Math.sin(time * 23 + torch.phase * 2.3) * 0.05;
+      torch.light.intensity = torch.base * (1 + wobble);
+    }
+    void dt;
+  }
+
+  /** Torch-lit ambience: how bright the local lighting should read. */
+  get ceilingHeight(): number {
+    return CEILING_HEIGHT;
   }
 
   dispose() {

@@ -104,6 +104,18 @@ check(
 );
 check([dungeon.entrancePad, dungeon.exitPad, dungeon.pitCenter].every((p) => Number.isFinite(p.x + p.y + p.z)), 'portals have finite positions');
 
+// ---- 4b. ceiling ---------------------------------------------------------
+check(dungeon.hasCeilingAt(0, -16), 'ceiling covers the entry hall');
+check(dungeon.hasCeilingAt(0, -21), 'ceiling covers the corridor');
+check(dungeon.hasCeilingAt(0, -39), 'ceiling covers the boss arena');
+check(!dungeon.hasCeilingAt(0, -14), 'the shrine shaft stays open to the sky');
+check(
+  Math.abs(dungeon.ceilingY - (dungeon.floorY + Math.abs(dungeon.ceilingY - dungeon.floorY))) < 0.001 &&
+    dungeon.ceilingY - dungeon.floorY >= 2.2,
+  'ceiling clears the player',
+  `${(dungeon.ceilingY - dungeon.floorY).toFixed(2)}u`,
+);
+
 // ---- 5. player-relative spawn placement ----------------------------------
 const fakePlayer = arenaCenterClone();
 function arenaCenterClone() {
